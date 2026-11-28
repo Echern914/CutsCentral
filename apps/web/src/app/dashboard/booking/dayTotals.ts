@@ -11,6 +11,8 @@ export type TotalsRow = Pick<
 > & {
   /** Optional here: Today's row may simply not carry it (a synced visit). */
   end?: AgendaRow["end"];
+  /** Tip dollars left on this booking; absent = none. */
+  tip?: number;
 };
 
 export interface DayTotals {
@@ -26,6 +28,13 @@ export interface DayTotals {
   unpricedCount: number;
   /** No-shows. Surfaced separately; they earn $0. */
   noShowCount: number;
+  /**
+   * Tips left on the day's bookings, shown beside the total as "+ $40 tips".
+   * Kept OUT of `revenue`, as Insights keeps them: a tip is the barber's, not
+   * the price of the cut. Every row's tip counts, whatever its status, which
+   * is the rule Insights adds tips by (engines/chairReport.ts readVisitTips).
+   */
+  tips: number;
   /** Minutes of the day taken off, counting overlapping blocks ONCE. */
   blockedMin: number;
   /** Bookings on the schedule (blocks and cancellations excluded). */
@@ -59,6 +68,7 @@ export function dayTotals(rows: TotalsRow[], now: number = Date.now()): DayTotal
   let unpricedCount = 0;
   let pendingRevenue = 0;
   let noShowCount = 0;
+  let tips = 0;
   let count = 0;
   const blockSpans: { start: number; end: number }[] = [];
 
@@ -75,6 +85,7 @@ export function dayTotals(rows: TotalsRow[], now: number = Date.now()): DayTotal
       }
       continue;
     }
+    tips += r.tip ?? 0;
     if (r.status !== "canceled") count++;
     if (r.status === "no_show") noShowCount++;
     if (r.status === "pending") pendingRevenue += r.price ?? 0;
@@ -92,6 +103,7 @@ export function dayTotals(rows: TotalsRow[], now: number = Date.now()): DayTotal
     pendingRevenue,
     unpricedCount,
     noShowCount,
+    tips,
     blockedMin: unionMinutes(blockSpans),
     count,
   };

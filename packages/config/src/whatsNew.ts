@@ -36,6 +36,16 @@ export interface WhatsNewEntry {
 /** Newest first. New entries go at the TOP. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-11-28-tips-in-day-total-undo-no-show-ask",
+    date: "2026-11-28",
+    kind: "fix",
+    title: "Tips in your day's total, and a longer Undo",
+    body:
+      "Your calendar and Today now show the day's tips beside the total. Undo stays on a cancelled booking " +
+      "for about 10 minutes, even if you cancelled from Full details. Before a booking starts, its card says when " +
+      "No-show opens. And on a phone, Ask at the top opens the Assistant.",
+  },
+  {
     id: "2026-11-20-team-setup-and-per-barber-numbers",
     date: "2026-11-20",
     kind: "feature",

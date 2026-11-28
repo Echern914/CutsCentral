@@ -39,6 +39,8 @@ export interface TodayPlan {
   booked: number;
   /** True when bookings exist but none carries a price (a synced calendar). */
   bookedUnknown: boolean;
+  /** Tips left on today's bookings; shown under Booked, never added into it. */
+  tips: number;
   /** Bookings still to come or in the chair right now. */
   left: number;
   /** Minutes of fillable open time still ahead today; null = not knowable. */
@@ -169,6 +171,7 @@ export function planToday(rows: TodayRow[], now: number = Date.now()): TodayPlan
   return {
     booked: totals.revenue,
     bookedUnknown: totals.count > 0 && !priced,
+    tips: totals.tips,
     left: ahead.length,
     openMin,
     upNext,

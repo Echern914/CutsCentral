@@ -227,6 +227,29 @@ export function MoreSheet({
           </section>
         ) : (
           <>
+            {/* The Assistant FIRST. It left the tab bar for the top bar's
+                "Search or ask" (Studio), and listed under Account at the
+                bottom of this sheet it was as good as gone: a barber asked
+                where it went. Shown here, it is not repeated under Account. */}
+            {askHref && (
+              <section className="mb-6" data-testid="more-assistant">
+                <Link
+                  href={askHref}
+                  onClick={onClose}
+                  className="flex min-h-[56px] items-center gap-3 rounded-2xl border border-gold/35 bg-gold/10 px-4 py-2.5 transition-colors duration-150 ease-out hover:bg-gold/15"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="text-[15px] font-medium text-offwhite">Assistant</span>
+                    <span className="mt-0.5 block text-xs text-muted">
+                      Ask how to do something, or what needs you next
+                    </span>
+                  </span>
+                  <span aria-hidden className="text-gold">
+                    →
+                  </span>
+                </Link>
+              </section>
+            )}
             {recents.length > 0 && (
               <section className="mb-6">
                 <h3 className="px-1 text-xs font-semibold uppercase tracking-[0.08em] text-muted">Recent</h3>
@@ -248,7 +271,9 @@ export function MoreSheet({
             )}
 
             {FEATURE_CATEGORIES.map((cat) => {
-              const items = visible.filter((f) => f.category === cat.id);
+              const items = visible.filter(
+                (f) => f.category === cat.id && !(askHref && f.id === "assistant"),
+              );
               if (items.length === 0) return null;
               return (
                 <section key={cat.id} className="mb-6">

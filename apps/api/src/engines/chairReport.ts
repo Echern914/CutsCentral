@@ -132,14 +132,43 @@ export async function readVisitTips(
   to: Date,
   opts: { staffId?: string } = {},
 ): Promise<VisitTip[]> {
+  const rows = await readTipRows(tx, {
+    shopId,
+    ...(opts.staffId ? { staffId: opts.staffId } : {}),
+    startsAt: { gte: from, lt: to },
+  });
+  return rows.map((r) => ({ start: r.start, cents: r.cents, staffId: r.staffId }));
+}
+
+/**
+ * The same tips, keyed by appointment id: what the calendar adds to a day's
+ * total. Same arithmetic as `readVisitTips` (one reader below), so a day on
+ * the calendar and the same day in Insights can never quote different tips.
+ * Appointments with no tip are absent.
+ */
+export async function readTipsByAppointment(
+  tx: Prisma.TransactionClient,
+  shopId: string,
+  appointmentIds: string[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (appointmentIds.length === 0) return out;
+  const rows = await readTipRows(tx, { shopId, id: { in: appointmentIds } });
+  for (const r of rows) out.set(r.id, r.cents);
+  return out;
+}
+
+async function readTipRows(
+  tx: Prisma.TransactionClient,
+  where: Prisma.AppointmentWhereInput,
+): Promise<(VisitTip & { id: string })[]> {
   const rows = await tx.appointment.findMany({
     where: {
-      shopId,
-      ...(opts.staffId ? { staffId: opts.staffId } : {}),
-      startsAt: { gte: from, lt: to },
+      ...where,
       OR: [{ recordedTipCents: { not: null } }, { payments: { some: { purpose: "tip" } } }],
     },
     select: {
+      id: true,
       startsAt: true,
       staffId: true,
       recordedTipCents: true,
@@ -160,6 +189,7 @@ export async function readVisitTips(
     );
   return rows
     .map((a) => ({
+      id: a.id,
       start: a.startsAt,
       staffId: a.staffId,
       cents: appointmentTipSnapshot({

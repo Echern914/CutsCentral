@@ -84,6 +84,7 @@ import { weekRangeLabel } from "./weekLayout";
 import { SpecialChip } from "../_components/SpecialChip";
 import { chairNameFor, onChair, tellableChairs } from "../_components/chairView";
 import { ChairFilter } from "./ChairFilter";
+import { offerUndo, useUndoOffer, withdrawUndo } from "./undoCancel";
 import { BlockOffForm } from "./BlockOffForm";
 import { BlockEditSheet, BlockMenu } from "./BlockEditSheet";
 import { spreadAcrossDays } from "./blockDays";
@@ -123,15 +124,6 @@ type Toast = (msg: string, kind?: "success" | "error") => void;
 
 const WEEKDAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"];
 
-/**
- * How long the Undo button stays on a row the barber just cancelled.
- *
- * Long enough to notice and reach, short enough that the card settles into
- * being cancelled rather than looking half-decided. The server allows longer
- * (see RESTORE_WINDOW_MS) so a slow network never eats the action.
- */
-const UNDO_WINDOW_MS = 10_000;
-
 /** Why a restore was refused, in words a barber can act on. */
 const UNDO_FAILURES: Record<string, string> = {
   slot_taken: "That time was taken while this was on screen — book it again to keep it.",
@@ -140,6 +132,25 @@ const UNDO_FAILURES: Record<string, string> = {
   not_canceled: "That booking isn't cancelled.",
   slot_unavailable_external: "The connected calendar won't hold that time.",
 };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * True once the instant `at` has come, flipping itself at that moment rather
+ * than on whatever re-render happens next.
+ */
+function useHasPassed(at: number): boolean {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const remaining = at - Date.now();
+    if (!Number.isFinite(remaining) || remaining <= 0) return;
+    // Capped: setTimeout fires at once past ~24.8 days. A capped timer just
+    // re-arms itself on the re-render it causes.
+    const t = setTimeout(() => setTick((n) => n + 1), Math.min(remaining, DAY_MS));
+    return () => clearTimeout(t);
+  }, [at, tick]);
+  return Number.isFinite(at) && at <= Date.now();
+}
 
 /**
  * True while `until` is in the future, flipping itself false when it passes.
@@ -1749,6 +1760,12 @@ function DayHeader({
             <span className="truncate font-display text-base tabular-nums text-gold">
               ${Math.round(totals.revenue).toLocaleString()}
             </span>
+            {/* Tips beside the total, never inside it (dayTotals.ts). */}
+            {totals.tips > 0 && (
+              <span data-testid="day-tips" className="shrink-0 text-[11px] tabular-nums text-emerald-soft">
+                + ${Math.round(totals.tips).toLocaleString()} tips
+              </span>
+            )}
           </p>
           <p className="shrink-0 text-[11px] tabular-nums text-muted">
             {totals.count} {totals.count === 1 ? "appointment" : "appointments"}
@@ -2457,6 +2474,7 @@ function DayPlanner({
     unpricedCount,
     noShowCount,
     blockedMin,
+    tips: dayTips,
   } = dayTotals(rows);
   // "N to fill" per bucket, from the same display-only targets the gauge uses.
   const fillables = categories
@@ -2668,6 +2686,7 @@ function DayPlanner({
                         onChanged={onChanged}
                         canBookAgain={isNative}
                         chairName={chairNameFor(r, chairs)}
+                        startLabel={timeFmt.format(new Date(r.start))}
                       />
                     ))}
                     {openAt !== null && (
@@ -2718,6 +2737,11 @@ function DayPlanner({
                   ` · ${unpricedCount} unpriced`}
                 {pendingRevenue > 0 &&
                   ` · +$${Math.round(pendingRevenue).toLocaleString()} awaiting approval`}
+                {dayTips > 0 && (
+                  <span className="text-emerald-soft">
+                    {` · + $${Math.round(dayTips).toLocaleString()} tips`}
+                  </span>
+                )}
               </p>
             </div>
             <div className="text-right text-[11px] text-muted">
@@ -2927,6 +2951,7 @@ export function AppointmentBlock({
   onChanged,
   canBookAgain = false,
   chairName = null,
+  startLabel = null,
 }: {
   row: AgendaRow;
   timeLabel: string;
@@ -2936,6 +2961,8 @@ export function AppointmentBlock({
   canBookAgain?: boolean;
   /** Who this booking is with, when the calendar shows more than one person. */
   chairName?: string | null;
+  /** The start alone ("9:00 AM"), for "No-show at 9:00 AM" before it opens. */
+  startLabel?: string | null;
 }) {
   const vocab = useVocab();
   const [pending, start] = useTransition();
@@ -2982,10 +3009,17 @@ export function AppointmentBlock({
   // a 5xx), so tapping Apply again is the same redemption - never a second
   // reward off a client holding punches for two. Bound to the reward.
   const applyTap = useRef<{ rewardId: string; id: string } | null>(null);
-  // Non-null = this row was cancelled in THIS session and the way back is still
-  // on offer. A timestamp rather than a boolean so a re-render can't extend it.
-  const [undoUntil, setUndoUntil] = useState<number | null>(null);
+  // Non-null = this row was cancelled in THIS session (from the card or from
+  // its sheet) and the way back is still on offer. Held outside the card
+  // (undoCancel.ts) so paging to another day and back does not drop it.
+  const undoUntil = useUndoOffer(row.id);
   const undoLive = useUndoWindow(undoUntil);
+  // Undo lives in the expanded card. Open it when the way back is on offer, so
+  // a card remounted collapsed (paging away and back) still shows it.
+  const undoShowable = undoLive && row.status === "canceled";
+  useEffect(() => {
+    if (undoShowable) setExpanded(true);
+  }, [undoShowable]);
   // One shared table (appointmentCardStyles) so this card and the appointment
   // sheet can never describe the same booking two different ways.
   const pill = appointmentStatusPill({
@@ -2997,8 +3031,11 @@ export function AppointmentBlock({
   const canAct = row.source === "appointment" && row.status === "upcoming";
   // 🔴 A no-show only once the start has come (the server refuses earlier:
   // engines/noShowUndo.ts). A future booking marked one by a misclick used to
-  // charge a kept card the no-show fee at once.
-  const noShowOpen = new Date(row.start).getTime() <= Date.now();
+  // charge a kept card the no-show fee at once. Before the start the card says
+  // when it opens rather than hiding the button: "where did No-show go?" was a
+  // real barber's question at 8:54 for a 9:00 booking. A timer flips it at the
+  // start, so the card never waits on the next poll to offer it.
+  const noShowOpen = useHasPassed(new Date(row.start).getTime());
   // Two taps: the first arms it ("Confirm no-show"), the second marks it. A
   // stray tap on a busy card no longer ends a booking.
   const [confirmNoShow, setConfirmNoShow] = useState(false);
@@ -3208,7 +3245,7 @@ export function AppointmentBlock({
         return;
       }
       toast("Canceled", "success");
-      setUndoUntil(Date.now() + UNDO_WINDOW_MS);
+      offerUndo(row.id);
       onChanged();
     });
   }
@@ -3217,7 +3254,7 @@ export function AppointmentBlock({
     start(async () => {
       const res = await restoreAppointmentAction(row.id);
       if (res.ok) {
-        setUndoUntil(null);
+        withdrawUndo(row.id);
         toast("Booking restored", "success");
         onChanged();
         return;
@@ -3227,7 +3264,7 @@ export function AppointmentBlock({
       toast(UNDO_FAILURES[res.error ?? ""] ?? "Couldn't undo that", "error");
       // The slot is gone or the row moved on: stop offering a button that
       // cannot work, and re-read so the calendar shows whatever is true now.
-      setUndoUntil(null);
+      withdrawUndo(row.id);
       onChanged();
     });
   }
@@ -3680,6 +3717,14 @@ export function AppointmentBlock({
           >
             Done
           </button>
+          {!noShowOpen && (
+            <span
+              data-testid="card-no-show-later"
+              className={cn(BTN_BASE, "cursor-default border border-subtle text-muted/70")}
+            >
+              No-show at {startLabel ?? timeLabel.split("–")[0]}
+            </span>
+          )}
           {noShowOpen && (
             <button
               onClick={() => {

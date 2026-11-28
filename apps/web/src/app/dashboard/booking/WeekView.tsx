@@ -193,6 +193,7 @@ export function WeekView({
         <p className="text-sm text-muted tabular-nums" data-qa="week-totals">
           <span className="font-semibold text-offwhite">{bookedCount} booked</span>
           {totals.revenue > 0 && <> · ${Math.round(totals.revenue).toLocaleString()} on the books</>}
+          {totals.tips > 0 && <> · + ${Math.round(totals.tips).toLocaleString()} tips</>}
           {totals.blockedMin > 0 && <> · {fmtDuration(totals.blockedMin)} off</>}
         </p>
         {isNative && (
