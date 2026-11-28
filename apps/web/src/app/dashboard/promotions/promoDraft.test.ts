@@ -35,7 +35,7 @@ describe("promo -> composer draft", () => {
   });
 
   it("the link carries ids only, and reads back only real tiers", () => {
-    expect(promoBroadcastHref("p1")).toBe("/dashboard/clients?promo=p1");
+    expect(promoBroadcastHref("p1")).toBe("/dashboard/clients/messages?promo=p1");
     const href = promoBroadcastHref("p1", ["GOLD", "SILVER"]);
     const tiers = new URL(href, "https://x").searchParams.get("tiers") ?? undefined;
     expect(draftTiersFromParam(tiers)).toEqual(["GOLD", "SILVER"]);

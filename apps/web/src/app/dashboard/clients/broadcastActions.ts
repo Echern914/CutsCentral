@@ -152,6 +152,6 @@ export async function sendBroadcastAction(input: {
     // rather than replacing it with something vaguer.
     return { ok: false, error: sent.message ?? sent.error ?? "failed" };
   }
-  revalidatePath("/dashboard/clients");
+  revalidatePath("/dashboard/clients/messages");
   return { ok: true, recipients: sent.data?.recipients };
 }

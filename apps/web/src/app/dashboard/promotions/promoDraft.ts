@@ -46,7 +46,7 @@ export function promoBroadcastDraft(p: Promo): { subject: string; body: string }
 }
 
 /**
- * Where "Email or notify" on a promo goes: the Clients-page composer, told
+ * Where "Email or notify" on a promo goes: the Messages page's composer, told
  * which promo to write out and (optionally) which tiers to aim at. Only ids
  * travel in the link - the words are rebuilt from the shop's own promo on the
  * other side, so a link cannot put text in the barber's mouth.
@@ -54,7 +54,7 @@ export function promoBroadcastDraft(p: Promo): { subject: string; body: string }
 export function promoBroadcastHref(promoId: string, tiers: readonly LoyaltyTierKey[] = []): string {
   const qs = new URLSearchParams({ promo: promoId });
   if (tiers.length > 0) qs.set("tiers", tiers.join(","));
-  return `/dashboard/clients?${qs.toString()}`;
+  return `/dashboard/clients/messages?${qs.toString()}`;
 }
 
 /** The `tiers` half of that link, read back. Anything that is not a tier is dropped. */

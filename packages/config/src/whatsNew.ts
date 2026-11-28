@@ -36,6 +36,16 @@ export interface WhatsNewEntry {
 /** Newest first. New entries go at the TOP. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-11-28-messages-page",
+    date: "2026-11-28",
+    kind: "feature",
+    title: "Message your clients from the top of Clients",
+    body:
+      "Tap Message at the top of Clients. You write the message first, and By service shows a short list you can " +
+      "search. The Sent tab shows each message's words, when it went out and how many got it. Tap one to read it, " +
+      "send it again or remove it.",
+  },
+  {
     id: "2026-11-28-no-show-choose-fee",
     date: "2026-11-28",
     kind: "feature",

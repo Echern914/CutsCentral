@@ -87,7 +87,7 @@ export const ADOPTION_FEATURES: readonly AdoptionFeature[] = [
   { id: "online_booking", label: "Online booking", href: "/dashboard/booking?tab=Settings", gate: "all" },
   { id: "rewards", label: "Rewards & punch cards", href: "/dashboard/rewards", gate: "all" },
   { id: "card_at_booking", label: "Card or deposit at booking", href: "/dashboard/payments", gate: "all" },
-  { id: "client_messages", label: "Messages or promos to clients", href: "/dashboard/clients", gate: "all" },
+  { id: "client_messages", label: "Messages or promos to clients", href: "/dashboard/clients/messages", gate: "all" },
   { id: "service_groups", label: "Service groups", href: "/dashboard/booking?tab=Services&section=extras", gate: "all" },
   { id: "special_pricing", label: "Holiday, weekday or time-of-day pricing", href: "/dashboard/booking?tab=Services", gate: "all" },
   { id: "custom_domain", label: "Your own domain", href: "/dashboard/site", gate: "all" },

@@ -812,7 +812,8 @@ export const FEATURE_INDEX: FeatureIndexEntry[] = [
     questions: ["can old visits earn punches"],
   },
   {
-    // The composer on the Clients page (#532/#534). Its name carries "service"
+    // The composer, on its own page since Messages moved off the bottom of
+    // Clients (#532/#534 built it). Its name carries "service"
     // on purpose: "by service" reduces to the single token "service" once the
     // stopword goes, and only a name hit plus the exact-synonym bonus puts the
     // composer ahead of Services & pricing for it.
@@ -833,7 +834,7 @@ export const FEATURE_INDEX: FeatureIndexEntry[] = [
       "only gold",
     ],
     description: "One app notification or email to everyone, a rewards tier, or the clients who had a service",
-    href: "/dashboard/clients",
+    href: "/dashboard/clients/messages",
     category: "retention",
     questions: [
       "how do I message only my gold clients",
