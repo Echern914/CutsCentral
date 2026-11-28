@@ -106,6 +106,7 @@ import { registerRecordedTip } from "./booking.recordedTip.js";
 import { registerUnfinishedBookings } from "./booking.unfinished.js";
 import { registerDepositRefund, registerTipRefund } from "./booking.depositRefund.js";
 import { stripeCollectedCents, TAKINGS_PAYMENT_PURPOSES } from "../engines/appointmentPayment.js";
+import { readTipsByAppointment } from "../engines/chairReport.js";
 import { appointmentOwnedByPlatform } from "../engines/visitOrigin.js";
 import {
   centsToDecimal,
@@ -2643,6 +2644,11 @@ bookingDashboardRouter.get("/agenda", async (req, res) => {
       }
     }
 
+    // Tips left on each booking, for the day's total ("+ $40 tips"). Through
+    // the same reader Insights adds tips with, so the calendar and Insights
+    // never quote a day's tips differently. One query for the whole window.
+    const tipCentsByAppt = await readTipsByAppointment(tx, shopId, apptIds);
+
     // "Reward ready" prompts (rewardsEnabled shops only): the cheapest active
     // reward each row's client can already afford, per that reward's OWN card
     // balance. Batched: one reward list + one grouped ledger aggregate.
@@ -2715,6 +2721,9 @@ bookingDashboardRouter.get("/agenda", async (req, res) => {
       paid: chairPaid(a),
       paidMethod: a.paidMethod ?? null,
       prepaid: stripeCollected(a),
+      // Dollars, like `price`. Absent when there is no tip, so a day with no
+      // tips sends exactly what it sent before.
+      ...(tipCentsByAppt.has(a.id) ? { tip: tipCentsByAppt.get(a.id)! / 100 } : {}),
       rewardReady:
         a.clientId !== null
           ? (rewardReadyByClient.get(a.clientId) ?? null)
@@ -4507,11 +4516,11 @@ bookingDashboardRouter.post("/appointments/:id/cancel", (req, res) => cancelAppo
 /**
  * How long after a cancel the barber may still take it back.
  *
- * Generous next to the ~10s the UI offers, on purpose: the button is the
- * product, this is only the backstop that stops "undo" being a way to
- * resurrect last week's bookings. A slightly wide server window costs nothing
- * (every real guard below is about STATE, not time) and saves the barber from
- * losing the action to a slow network or a locked phone.
+ * The calendar's Undo button lasts just under this (web
+ * `dashboard/booking/undoCancel.ts`, UNDO_WINDOW_MS). It used to last 10
+ * SECONDS, and a barber who looked away found it gone. This window is the
+ * backstop that stops "undo" being a way to resurrect last week's bookings;
+ * every real guard below is about STATE, not time.
  */
 const RESTORE_WINDOW_MS = 10 * 60 * 1000;
 

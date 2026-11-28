@@ -232,3 +232,22 @@ describe("TodayAgenda", () => {
     expect(screen.getByRole("link", { name: "Open" }).getAttribute("href")).toBe("/dashboard/booking?view=day");
   });
 });
+
+// Drick, 2026-11-28: "tips dont get added to the daily total".
+describe("Today's tips", () => {
+  it("🔴 shows the day's tips under Booked, and Booked stays the prices", () => {
+    const rows = day();
+    rows[0] = { ...rows[0]!, tip: 15 };
+    rows[1] = { ...rows[1]!, tip: 5 };
+    const plan = planToday(rows, NOW);
+    expect(plan.tips).toBe(20);
+    expect(plan.booked).toBe(170);
+    render(<TodayAgenda rows={rows} timezone={TZ} now={NOW} />);
+    expect(screen.getByText("+ $20 tips")).toBeTruthy();
+  });
+
+  it("a day with no tips says nothing about them", () => {
+    render(<TodayAgenda rows={day()} timezone={TZ} now={NOW} />);
+    expect(screen.queryByText(/tips/)).toBeNull();
+  });
+});

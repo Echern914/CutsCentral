@@ -65,12 +65,24 @@ import {
 } from "./actions";
 import type { AgendaRow } from "./page";
 import { requestRebook } from "./rebookEvent";
+import { offerUndo } from "./undoCancel";
 import { InstagramHandle } from "@/components/InstagramHandle";
 import { SpecialChip } from "../_components/SpecialChip";
 
 /** Same local alias the sibling booking forms use - the provider's own
  * `Toast` interface is a toast OBJECT and is not exported. */
 type Toast = (msg: string, kind?: "success" | "error") => void;
+
+/**
+ * Cancel from the sheet, and offer Undo on the card the sheet closes back to:
+ * the same way back a cancel from the card gets. Before this, a cancel made
+ * from Full details left only Remove.
+ */
+async function cancelOfferingUndo(id: string): Promise<{ ok: boolean }> {
+  const res = await cancelAppointmentAction(id);
+  if (res.ok) offerUndo(id);
+  return res;
+}
 
 /**
  * THE APPOINTMENT SHEET — one booking, everything true about it.
@@ -504,7 +516,7 @@ export function AppointmentSheet({
       openLateCancelAsk();
       return;
     }
-    act(cancelAppointmentAction, "Canceled", true);
+    act(cancelOfferingUndo, "Canceled", true);
   }
 
   // The same ask, from Cancel in the menu or from "Charge late-cancel fee" on
@@ -866,7 +878,7 @@ export function AppointmentSheet({
         onLateCancel={confirmLateCancel}
         onCancelNoFee={() => {
           setLateCancelAsk(false);
-          act(cancelAppointmentAction, "Canceled", true);
+          act(cancelOfferingUndo, "Canceled", true);
         }}
         onKeep={() => {
           setLateCancelAsk(false);
@@ -884,7 +896,7 @@ export function AppointmentSheet({
         }}
         onCancelAnyway={() => {
           setCancelPastAsk(false);
-          act(cancelAppointmentAction, "Canceled", true);
+          act(cancelOfferingUndo, "Canceled", true);
         }}
         onKeep={() => setCancelPastAsk(false)}
       />

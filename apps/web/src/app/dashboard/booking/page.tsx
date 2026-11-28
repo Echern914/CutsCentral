@@ -276,6 +276,9 @@ export interface AgendaRow {
   paid?: number | null;
   paidMethod?: string | null;
   prepaid?: number;
+  // Tip dollars left on this booking (online and recorded), for the day's
+  // "+ $40 tips". Absent = no tip.
+  tip?: number;
 }
 
 /**

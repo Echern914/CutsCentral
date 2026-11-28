@@ -223,10 +223,12 @@ export function FeatureSearch({
         onClick={() => setOpen(true)}
         aria-label="Search or ask (Ctrl+K)"
         title="Search or ask (Ctrl+K)"
-        /* A 44px icon on phones and tablets, where the bar has no room; a
-           field-shaped button on a computer, where the sidebar has taken the
-           tabs and the bar has room for it. */
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted transition-colors duration-150 ease-out hover:bg-charcoal-700 hover:text-offwhite lg:h-10 lg:w-72 lg:justify-start lg:gap-2.5 lg:border lg:border-subtle-strong lg:bg-charcoal-800 lg:px-3 lg:text-sm"
+        /* A PHONE gets the icon and the word "Ask": when the Assistant left
+           the tab bar for this button (Studio), a bare magnifying glass read
+           as search only, and a barber asked where the Assistant had gone.
+           A tablet keeps the 44px icon (its bar carries the tabs); a computer
+           gets a field-shaped button, where the sidebar took the tabs. */
+        className="flex h-11 min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl px-2.5 text-muted transition-colors duration-150 ease-out hover:bg-charcoal-700 hover:text-offwhite sm:w-11 sm:px-0 lg:h-10 lg:w-72 lg:justify-start lg:gap-2.5 lg:border lg:border-subtle-strong lg:bg-charcoal-800 lg:px-3 lg:text-sm"
       >
         <svg
           className="h-5 w-5 shrink-0 lg:h-4 lg:w-4"
@@ -241,6 +243,9 @@ export function FeatureSearch({
           <circle cx="11" cy="11" r="7" />
           <path d="m21 21-4.35-4.35" />
         </svg>
+        <span aria-hidden className="text-sm font-medium sm:hidden" data-testid="ask-label">
+          Ask
+        </span>
         <span className="hidden lg:inline">Search or ask</span>
         <kbd className="ml-auto hidden rounded border border-subtle bg-charcoal px-1.5 font-sans text-[11px] text-muted lg:inline">
           Ctrl K

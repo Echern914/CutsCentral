@@ -166,3 +166,19 @@ describe("the More sheet knows where you are and where you were", () => {
     expect(screen.queryByText("Recent")).toBeNull();
   });
 });
+
+// Drick, 2026-11-28: "Assistant is also gone?" It left the tab bar for the
+// top bar's search, and in this sheet it sat under Account, last.
+describe("the Assistant in More", () => {
+  it.each(["OWNER", "MANAGER", "BARBER"] as const)("🔴 %s: leads the sheet, once", (role) => {
+    sheet(role);
+    const top = screen.getByTestId("more-assistant");
+    const link = within(top).getByRole("link");
+    expect(link.getAttribute("href")).toBe("/dashboard/assistant");
+    // First thing in the sheet's body, ahead of every shelf.
+    const firstShelf = screen.getAllByRole("heading", { level: 3 })[0]!;
+    expect(top.compareDocumentPosition(firstShelf) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Not listed a second time under Account.
+    expect(screen.getAllByRole("link", { name: /^Assistant/ })).toHaveLength(1);
+  });
+});

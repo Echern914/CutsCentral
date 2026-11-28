@@ -125,8 +125,38 @@ describe("dayTotals — empty", () => {
       pendingRevenue: 0,
       unpricedCount: 0,
       noShowCount: 0,
+      tips: 0,
       blockedMin: 0,
       count: 0,
     });
+  });
+});
+
+// Drick, 2026-11-28: "tips dont get added to the daily total".
+describe("dayTotals — tips", () => {
+  it("🔴 adds the day's tips, and keeps them out of revenue", () => {
+    const t = dayTotals([
+      at("13:00", 30, { price: 40, status: "completed", tip: 8 }),
+      at("14:00", 30, { price: 60, status: "upcoming", tip: 12.5 }),
+      at("15:00", 30, { price: 50, status: "upcoming" }),
+    ]);
+    expect(t.tips).toBe(20.5);
+    expect(t.revenue).toBe(150);
+  });
+
+  // Insights adds a tip whatever became of the booking (readVisitTips has no
+  // status filter): the money arrived. The day must quote the same figure.
+  it("counts a tip on a no-show or a cancelled booking, as Insights does", () => {
+    const t = dayTotals([
+      at("13:00", 30, { status: "no_show", tip: 5 }),
+      at("14:00", 30, { status: "canceled", tip: 3 }),
+    ]);
+    expect(t.tips).toBe(8);
+    expect(t.revenue).toBe(0);
+  });
+
+  it("a block never carries a tip into the total", () => {
+    const t = dayTotals([block("13:00", 60, { tip: 99 })]);
+    expect(t.tips).toBe(0);
   });
 });

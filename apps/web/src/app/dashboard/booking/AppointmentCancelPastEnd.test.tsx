@@ -59,6 +59,7 @@ vi.mock("next/navigation", () => ({
 
 const { AppointmentSheet } = await import("./AppointmentSheet");
 const { BookingCalendar } = await import("./BookingCalendar");
+const { resetUndoOffers, undoOfferedUntil, UNDO_WINDOW_MS } = await import("./undoCancel");
 
 function detailEnding(startMins: number, endMins: number): AppointmentDetail {
   return {
@@ -176,6 +177,7 @@ beforeEach(() => {
   cancel.mockResolvedValue({ ok: true });
   cancelSeries.mockResolvedValue({ ok: true });
   noShow.mockResolvedValue({ ok: true, card: null });
+  resetUndoOffers();
 });
 afterEach(() => vi.useRealTimers());
 
@@ -215,6 +217,21 @@ describe("the sheet's Cancel appointment", () => {
     await openSheetCancel(120, 150);
     await waitFor(() => expect(cancel).toHaveBeenCalledWith("appt1"));
     expect(screen.queryByTestId("cancel-past-confirm")).toBeNull();
+  });
+
+  // Drick, 2026-11-28: "Undo for cancelled appointment also disappeared". A
+  // cancel from Full details never offered it; now it does, for the card.
+  it("🔴 a cancel from the sheet offers Undo on the card", async () => {
+    await openSheetCancel(120, 150);
+    await waitFor(() => expect(undoOfferedUntil("appt1")).toBe(NOW.getTime() + UNDO_WINDOW_MS));
+  });
+
+  it("a cancel the server refused offers no Undo", async () => {
+    cancel.mockResolvedValue({ ok: false, error: "server_error" });
+    await openSheetCancel(120, 150);
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith("appt1"));
+    await act(async () => {});
+    expect(undoOfferedUntil("appt1")).toBeNull();
   });
 });
 

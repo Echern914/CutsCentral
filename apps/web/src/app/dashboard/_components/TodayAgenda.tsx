@@ -30,6 +30,8 @@ export interface TodayRow {
   /** A block that stops only SOME services, and which ones (AgendaRow twin). */
   blockServiceIds?: string[];
   blockScope?: string;
+  /** Tip dollars left on this booking (AgendaRow twin); absent = none. */
+  tip?: number;
 }
 
 /**
@@ -125,6 +127,9 @@ export function TodayAgenda({
           label="Booked"
           value={plan.bookedUnknown ? "—" : formatPrice(plan.booked)}
           hint={plan.bookedUnknown ? "No prices on these bookings" : undefined}
+          // On the tile, not in a tooltip: a phone has no hover. Beside the
+          // total and never added into it (dayTotals.ts).
+          sub={plan.tips > 0 ? `+ ${formatPrice(plan.tips)} tips` : undefined}
         />
         <Stat label="Left today" value={String(plan.left)} />
         <Stat
@@ -270,13 +275,25 @@ function ChevronMark() {
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function Stat({
+  label,
+  value,
+  hint,
+  sub,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  /** A small line under the value, e.g. "+ $20 tips". */
+  sub?: string;
+}) {
   return (
     <div className="min-w-0 rounded-2xl border border-subtle bg-charcoal-800 px-3 py-3 sm:px-4">
       <dt className="truncate text-xs text-muted">{label}</dt>
       <dd className="mt-1 font-display text-xl tabular-nums sm:text-2xl" title={hint}>
         {value}
       </dd>
+      {sub && <dd className="mt-0.5 truncate text-xs tabular-nums text-emerald-soft">{sub}</dd>}
     </div>
   );
 }

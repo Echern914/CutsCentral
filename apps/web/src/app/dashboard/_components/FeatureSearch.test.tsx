@@ -18,6 +18,18 @@ vi.mock("@/lib/useIsNativeApp", () => ({ useIsNativeApp: () => false }));
  * - the one that matters most - never leaves them at a dead end.
  */
 
+// Drick, 2026-11-28: "Assistant is also gone?" On a phone this button was a
+// bare magnifying glass. It now carries the word, phones only (sm:hidden).
+describe("the top bar button on a phone", () => {
+  it("🔴 says Ask beside the icon, and keeps its accessible name", () => {
+    render(<FeatureSearch role="OWNER" rewardsEnabled affiliateProgramEnabled />);
+    const button = screen.getByRole("button", { name: "Search or ask (Ctrl+K)" });
+    const label = within(button).getByTestId("ask-label");
+    expect(label.textContent).toBe("Ask");
+    expect(label.className).toContain("sm:hidden");
+  });
+});
+
 function openPalette(role: "OWNER" | "MANAGER" = "OWNER") {
   render(<FeatureSearch role={role} rewardsEnabled affiliateProgramEnabled />);
   fireEvent.click(screen.getByRole("button", { name: "Search or ask (Ctrl+K)" }));
