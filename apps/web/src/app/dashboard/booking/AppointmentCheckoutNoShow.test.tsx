@@ -176,7 +176,10 @@ describe("Checkout: Didn't show up? Mark no-show", () => {
     fireEvent.click(screen.getByTestId("checkout-no-show").querySelector("button")!);
     const confirm = await screen.findByTestId("no-show-confirm");
     expect(confirm.textContent).toContain("Mark this a no-show?");
-    expect(confirm.textContent).toContain("The card ending 1234 kept for this booking is charged the $25 no-show fee now.");
+    expect(confirm.textContent).toContain("Charge the card ending 1234 kept for this booking the $25 no-show fee");
+    // The choice is offered here too: charge, or no fee.
+    expect(screen.getByTestId("no-show-charge").textContent).toBe("Mark no-show and charge $25");
+    expect(screen.getByTestId("no-show-waive")).toBeTruthy();
     expect(noShow).not.toHaveBeenCalled();
     expect(checkout).not.toHaveBeenCalled();
   });

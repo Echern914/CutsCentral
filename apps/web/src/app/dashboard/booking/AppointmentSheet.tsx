@@ -119,7 +119,14 @@ async function cancelOfferingUndo(id: string): Promise<{ ok: boolean }> {
  * respected here as everywhere. See ContactMenu.
  */
 
-export type SheetView = "detail" | "edit" | "series" | "charges" | "pay";
+/**
+ * Which view the sheet opens on. `no_show` opens the booking with the Mark
+ * no-show confirm already up - the calendar card's No-show on a booking with
+ * a kept card, so the barber chooses charge or no fee with the server's own
+ * figure in front of them. It is an opening only: the sheet then sits on
+ * `detail` like any other.
+ */
+export type SheetView = "detail" | "edit" | "series" | "charges" | "pay" | "no_show";
 
 /** Which action surface is open over the sheet, if any. */
 type MenuKind = "contact" | "more" | null;
@@ -163,7 +170,7 @@ export function AppointmentSheet({
   canBookAgain?: boolean;
 }) {
   const vocab = useVocab();
-  const [rawView, setView] = useState<SheetView>(initialView);
+  const [rawView, setView] = useState<SheetView>(initialView === "no_show" ? "detail" : initialView);
   const [menu, setMenu] = useState<MenuKind>(null);
   const [detail, setDetail] = useState<AppointmentDetail | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -672,7 +679,22 @@ export function AppointmentSheet({
     setNoShowAsk(kind);
   }
 
-  function confirmNoShowChange(override?: "mark") {
+  // Opened as `no_show` (the calendar card's No-show): once the booking's
+  // record is in, put the confirm up - only if the server says a no-show can
+  // be marked now. Once per opening; a later reload never re-asks.
+  const askNoShowOnOpen = useRef(initialView === "no_show");
+  useEffect(() => {
+    if (!askNoShowOnOpen.current || !detail) return;
+    askNoShowOnOpen.current = false;
+    if (detail.status === "upcoming" && detail.noShowAllowed === true) askNoShow("mark");
+  }, [detail]);
+
+  /**
+   * `waiveFee`: the barber chose "Mark no-show, no fee" - marked without
+   * charging the fee a kept card owes (Eric, 2026-11-28). A plain mark sends
+   * exactly what it always did.
+   */
+  function confirmNoShowChange(override?: "mark", waiveFee = false) {
     if (noShowBusyRef.current || noShowBusy) return;
     const kind = override ?? noShowAsk;
     if (!kind) return;
@@ -684,7 +706,9 @@ export function AppointmentSheet({
         if (kind === "mark") {
           let res: Awaited<ReturnType<typeof noShowAppointmentAction>>;
           try {
-            res = await noShowAppointmentAction(row.id);
+            res = waiveFee
+              ? await noShowAppointmentAction(row.id, { waiveFee: true })
+              : await noShowAppointmentAction(row.id);
           } catch {
             res = { ok: false };
           }
@@ -806,6 +830,8 @@ export function AppointmentSheet({
           series: () => (series.stage === "review" ? series.back() : setView("detail")),
           charges: () => setView("detail"),
           pay: () => setView(newCheckout ? "detail" : "charges"),
+          // An opening only (the sheet sits on `detail`), never a view to leave.
+          no_show: () => setView("detail"),
         }[view];
 
   /**
@@ -892,6 +918,8 @@ export function AppointmentSheet({
           setCancelPastAsk(false);
           // The no-show's own footer carries its busy state and any refusal.
           setNoShowAsk("mark");
+          // A fee is due: the footer asks charge or no fee, never assumes.
+          if (detail.noShowFee) return;
           confirmNoShowChange("mark");
         }}
         onCancelAnyway={() => {
@@ -911,6 +939,7 @@ export function AppointmentSheet({
           setNoShowError(null);
         }}
         onConfirm={() => confirmNoShowChange()}
+        onWaive={() => confirmNoShowChange("mark", true)}
       />
     ) : undoneNotes ? (
       <UndoneNoShowFooter notes={undoneNotes} onDone={() => setUndoneNotes(null)} />
@@ -2319,10 +2348,14 @@ function PaymentCard({
               moment-of-charge footer is gone: what, how much, which card,
               when, and whether Stripe actually took it. */}
           {detail.cardFee && <CardFeeLine fee={detail.cardFee} timezone={detail.timezone} />}
-          {/* A fee that waited for approval and was waived (or lapsed). */}
+          {/* A fee that waited for approval and was waived (or lapsed), or a
+              no-show the barber marked with no fee. */}
           {!detail.cardFee && detail.cardFeeWaivedAt && (
             <div data-testid="card-fee-waived">
-              <Line label="Late-cancel fee" value="Waived · not charged" />
+              <Line
+                label={detail.status === "no_show" ? "No-show fee" : "Late-cancel fee"}
+                value="Waived · not charged"
+              />
             </div>
           )}
           {p.refundedCents > 0 && (
@@ -3612,6 +3645,12 @@ function CorrectVisitFooter({
  * Mark no-show / Undo no-show, asked in the footer. Mark says exactly what a
  * kept card is charged (the server's figure, `noShowFee`); Undo says that it
  * goes back on the calendar and that money is not moved.
+ *
+ * 🔴 WHEN A FEE IS DUE, THE BARBER CHOOSES (Eric, 2026-11-28: "mark a client
+ * as a no show but choose whether ima charge or not"). Two buttons, each
+ * saying what it does to the card: "Mark no-show and charge $25", or "Mark
+ * no-show, no fee" (`onWaive`), which lets the card go. With no fee due there
+ * is nothing to choose, so it stays the one Mark no-show.
  */
 function NoShowFooter({
   detail,
@@ -3620,6 +3659,7 @@ function NoShowFooter({
   busy,
   onKeep,
   onConfirm,
+  onWaive,
 }: {
   detail: AppointmentDetail;
   kind: "mark" | "undo";
@@ -3627,6 +3667,7 @@ function NoShowFooter({
   busy: boolean;
   onKeep: () => void;
   onConfirm: () => void;
+  onWaive: () => void;
 }) {
   const fee = detail.noShowFee ?? null;
   const feeText = fee
@@ -3634,6 +3675,47 @@ function NoShowFooter({
     : null;
   // Why nothing is charged, in the server's terms (config/shopPolicy.ts).
   const none = detail.noShowCard && !detail.noShowCard.charge ? detail.noShowCard : null;
+  if (kind === "mark" && feeText) {
+    return (
+      <div className="flex w-full flex-col gap-2" data-testid="no-show-confirm">
+        <p className="text-sm font-medium text-offwhite">Mark this a no-show?</p>
+        <p className="text-xs leading-relaxed text-muted">
+          {`Charge the card ${fee?.last4 ? `ending ${fee.last4} ` : ""}kept for this booking the ${feeText} no-show fee, or mark it with no fee and the card is let go. If you mark it by mistake, you can undo it, but a fee is not refunded automatically.`}
+        </p>
+        {error && (
+          <p role="alert" data-testid="no-show-error" className="text-sm text-danger-soft">
+            {error}
+          </p>
+        )}
+        <button
+          type="button"
+          onClick={onConfirm}
+          disabled={busy}
+          data-testid="no-show-charge"
+          className="flex h-11 w-full items-center justify-center rounded-xl border border-danger-soft/50 px-4 text-sm font-medium text-danger-soft transition-colors duration-150 ease-out hover:bg-danger-soft/10 disabled:opacity-50"
+        >
+          {busy ? "Saving…" : `Mark no-show and charge ${feeText}`}
+        </button>
+        <button
+          type="button"
+          onClick={onWaive}
+          disabled={busy}
+          data-testid="no-show-waive"
+          className="flex h-11 w-full items-center justify-center rounded-xl border border-subtle px-4 text-sm font-medium text-offwhite transition-colors duration-150 ease-out hover:bg-offwhite/5 disabled:opacity-50"
+        >
+          Mark no-show, no fee
+        </button>
+        <button
+          type="button"
+          onClick={onKeep}
+          disabled={busy}
+          className="flex h-11 w-full items-center justify-center rounded-xl px-4 text-sm font-medium text-muted transition-colors duration-150 ease-out hover:text-offwhite disabled:opacity-50"
+        >
+          Keep it
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="flex w-full flex-col gap-2" data-testid="no-show-confirm">
       <p className="text-sm font-medium text-offwhite">
@@ -3641,9 +3723,7 @@ function NoShowFooter({
       </p>
       <p className="text-xs leading-relaxed text-muted">
         {kind === "mark"
-          ? feeText
-            ? `The card ${fee?.last4 ? `ending ${fee.last4} ` : ""}kept for this booking is charged the ${feeText} no-show fee now. If you mark it by mistake, you can undo it, but the fee is not refunded automatically.`
-            : none
+          ? none
               ? `${describeNoShowCardOutcome(none).text} You can undo it afterwards if you mark it by mistake.`
               : "No fee is charged. You can undo it afterwards if you mark it by mistake."
           : "It goes back on your calendar as booked, if the time is still free. No money is charged or refunded."}

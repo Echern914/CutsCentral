@@ -159,9 +159,107 @@ describe("Mark no-show", () => {
     fireEvent.click(await screen.findByText("Mark no-show"));
     const box = await screen.findByTestId("no-show-confirm");
     expect(box.textContent).toContain(
-      "The card ending 4242 kept for this booking is charged the $20 no-show fee now.",
+      "Charge the card ending 4242 kept for this booking the $20 no-show fee, or mark it with no fee and the card is let go.",
     );
-    expect(box.textContent).toContain("the fee is not refunded automatically");
+    expect(box.textContent).toContain("a fee is not refunded automatically");
+  });
+
+  // Eric, 2026-11-28: "mark a client as a no show but choose whether ima
+  // charge or not".
+  describe("🔴 with a fee due, the barber chooses whether to charge", () => {
+    const withFee = { ...base, noShowFee: { cents: 2000, last4: "4242" } } as AppointmentDetail;
+
+    it("offers both, each saying what it does; nothing is sent until one is tapped", async () => {
+      await openMore(withFee);
+      fireEvent.click(await screen.findByText("Mark no-show"));
+      await screen.findByTestId("no-show-confirm");
+      expect(screen.getByTestId("no-show-charge").textContent).toBe("Mark no-show and charge $20");
+      expect(screen.getByTestId("no-show-waive").textContent).toBe("Mark no-show, no fee");
+      expect(confirmButton("Keep it")).toBeTruthy();
+      expect(noShow).not.toHaveBeenCalled();
+    });
+
+    it("🔴 no fee: asks the server to waive it, and says nothing was charged", async () => {
+      noShow.mockResolvedValue({ ok: true, card: { kind: "not_charged", why: "waived" } });
+      await openMore(withFee);
+      fireEvent.click(await screen.findByText("Mark no-show"));
+      fireEvent.click(await screen.findByTestId("no-show-waive"));
+      const box = await screen.findByTestId("no-show-marked");
+      expect(noShow).toHaveBeenCalledTimes(1);
+      expect(noShow).toHaveBeenCalledWith("appt1", { waiveFee: true });
+      expect(box.textContent).toContain("Nothing was charged: you waived the no-show fee");
+    });
+
+    it("🔴 charge: the plain mark, with no waiver", async () => {
+      noShow.mockResolvedValue({ ok: true, card: { kind: "charged", cents: 2000 } });
+      await openMore(withFee);
+      fireEvent.click(await screen.findByText("Mark no-show"));
+      fireEvent.click(await screen.findByTestId("no-show-charge"));
+      await screen.findByTestId("no-show-marked");
+      expect(noShow).toHaveBeenCalledTimes(1);
+      expect(noShow).toHaveBeenCalledWith("appt1");
+    });
+
+    it("a double tap on no fee sends one request", async () => {
+      noShow.mockImplementation(() => new Promise(() => {}));
+      await openMore(withFee);
+      fireEvent.click(await screen.findByText("Mark no-show"));
+      const waive = await screen.findByTestId("no-show-waive");
+      fireEvent.click(waive);
+      fireEvent.click(waive);
+      await act(async () => {});
+      expect(noShow).toHaveBeenCalledTimes(1);
+    });
+
+    it("with no fee due there is nothing to choose: one Mark no-show, no waiver", async () => {
+      await openMore(base);
+      fireEvent.click(await screen.findByText("Mark no-show"));
+      await screen.findByTestId("no-show-confirm");
+      expect(screen.queryByTestId("no-show-waive")).toBeNull();
+      expect(confirmButton("Mark no-show")).toBeTruthy();
+    });
+
+    it("a waived no-show keeps a lasting line on the Payment card", async () => {
+      getDetail.mockResolvedValue({
+        ok: true,
+        data: { ...base, status: "no_show", noShowAllowed: false, cardFeeWaivedAt: now },
+      });
+      render(<AppointmentSheet row={row("no_show")} toast={toast} onClose={onClose} onChanged={onChanged} />);
+      const line = await screen.findByTestId("card-fee-waived");
+      expect(line.textContent).toContain("No-show fee");
+      expect(line.textContent).toContain("Waived · not charged");
+    });
+
+    it("🔴 opened from the calendar card (no_show): the choice is already up", async () => {
+      getDetail.mockResolvedValue({ ok: true, data: withFee });
+      render(
+        <AppointmentSheet
+          row={row("upcoming")}
+          toast={toast}
+          onClose={onClose}
+          onChanged={onChanged}
+          initialView="no_show"
+        />,
+      );
+      expect(await screen.findByTestId("no-show-waive")).toBeTruthy();
+      expect(noShow).not.toHaveBeenCalled();
+    });
+
+    it("opened as no_show on a booking the server won't let be marked: no confirm", async () => {
+      getDetail.mockResolvedValue({ ok: true, data: { ...withFee, noShowAllowed: false } });
+      render(
+        <AppointmentSheet
+          row={row("upcoming")}
+          toast={toast}
+          onClose={onClose}
+          onChanged={onChanged}
+          initialView="no_show"
+        />,
+      );
+      await waitFor(() => expect(getDetail).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.queryByTestId("no-show-confirm")).toBeNull();
+    });
   });
 
   it("one request for a double tap; a refusal is read in the sheet", async () => {
@@ -204,7 +302,7 @@ describe("Mark no-show", () => {
     await openMore({ ...base, noShowFee: { cents: 2000, last4: "4242" } } as AppointmentDetail);
     fireEvent.click(await screen.findByText("Mark no-show"));
     await screen.findByTestId("no-show-confirm");
-    fireEvent.click(confirmButton("Mark no-show"));
+    fireEvent.click(screen.getByTestId("no-show-charge"));
     return screen.findByTestId("no-show-marked");
   }
 

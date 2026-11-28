@@ -36,6 +36,15 @@ export interface WhatsNewEntry {
 /** Newest first. New entries go at the TOP. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-11-28-no-show-choose-fee",
+    date: "2026-11-28",
+    kind: "feature",
+    title: "Mark a no-show without charging the fee",
+    body:
+      "When a no-show fee is due, Mark no-show now asks: charge the fee, or mark it with no fee. " +
+      "No fee lets the client's saved card go and nothing is charged. The booking shows the fee as waived.",
+  },
+  {
     id: "2026-11-28-tips-in-day-total-undo-no-show-ask",
     date: "2026-11-28",
     kind: "fix",

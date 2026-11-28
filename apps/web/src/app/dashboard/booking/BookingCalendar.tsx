@@ -3230,8 +3230,11 @@ export function AppointmentBlock({
     cancelBusy.current = true;
     setCancelPastAsk(null);
     try {
-      if (choice === "no_show") markNoShow();
-      else runCancel(kind);
+      if (choice === "no_show") {
+        // A kept card: the sheet asks charge or no fee, with its figure.
+        if (row.cardKept) openSheet("no_show");
+        else markNoShow();
+      } else runCancel(kind);
     } finally {
       cancelBusy.current = false;
     }
@@ -3728,6 +3731,15 @@ export function AppointmentBlock({
           {noShowOpen && (
             <button
               onClick={() => {
+                // 🔴 A KEPT CARD: THE BARBER CHOOSES WHETHER TO CHARGE (Eric,
+                // 2026-11-28). The card doesn't know the fee, so the sheet
+                // opens on the confirm that does: "Mark no-show and charge
+                // $25" or "Mark no-show, no fee". Never a charge from here.
+                if (row.cardKept) {
+                  setConfirmNoShow(false);
+                  openSheet("no_show");
+                  return;
+                }
                 if (!confirmNoShow) {
                   setConfirmNoShow(true);
                   return;
