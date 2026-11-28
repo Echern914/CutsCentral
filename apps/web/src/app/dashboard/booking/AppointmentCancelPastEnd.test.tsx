@@ -199,6 +199,28 @@ describe("the sheet's Cancel appointment", () => {
     expect(cancel).not.toHaveBeenCalled();
   });
 
+  // Eric, 2026-11-28: the barber chooses whether to charge. This path used to
+  // mark it at once, charging any fee due without the choice.
+  it("🔴 with a fee due, Mark no-show asks charge or no fee - and sends nothing yet", async () => {
+    getDetail.mockResolvedValue({
+      ok: true,
+      data: { ...detailEnding(-90, -60), noShowFee: { cents: 2000, last4: "4242" } },
+    });
+    render(
+      <AppointmentSheet row={agendaRow(-90, -60)} toast={toast} onClose={onClose} onChanged={onChanged} />,
+    );
+    await waitFor(() => expect(getDetail).toHaveBeenCalled());
+    await act(async () => {});
+    fireEvent.click(await screen.findByRole("button", { name: "More" }));
+    fireEvent.click(await screen.findByText("Cancel appointment"));
+    const box = await screen.findByTestId("cancel-past-confirm");
+    fireEvent.click(within(box).getByRole("button", { name: "Mark no-show" }));
+    fireEvent.click(await screen.findByTestId("no-show-waive"));
+    await waitFor(() => expect(noShow).toHaveBeenCalledWith("appt1", { waiveFee: true }));
+    expect(noShow).toHaveBeenCalledTimes(1);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
   it("Cancel anyway cancels it", async () => {
     await openSheetCancel(-90, -60);
     const box = await screen.findByTestId("cancel-past-confirm");
@@ -232,6 +254,44 @@ describe("the sheet's Cancel appointment", () => {
     await waitFor(() => expect(cancel).toHaveBeenCalledWith("appt1"));
     await act(async () => {});
     expect(undoOfferedUntil("appt1")).toBeNull();
+  });
+});
+
+// Eric, 2026-11-28: "mark a client as a no show but choose whether ima charge
+// or not". The card can't know the fee, so with a kept card its No-show opens
+// the sheet's confirm, which does.
+describe("🔴 the calendar card's No-show with a kept card", () => {
+  const withFee = () => ({
+    ok: true,
+    data: { ...detailEnding(-90, -60), noShowFee: { cents: 2000, last4: "4242" } },
+  });
+
+  it("opens the charge-or-no-fee confirm, and charges nothing from the card", async () => {
+    getDetail.mockResolvedValue(withFee());
+    await cardCancel(-90, -60, { cardKept: true });
+    fireEvent.click(screen.getByTestId("card-no-show"));
+    expect(await screen.findByTestId("no-show-waive")).toBeTruthy();
+    expect(screen.getByTestId("no-show-charge").textContent).toBe("Mark no-show and charge $20");
+    expect(noShow).not.toHaveBeenCalled();
+  });
+
+  it("Cancel past the end, then Mark no-show, opens the same confirm", async () => {
+    getDetail.mockResolvedValue(withFee());
+    await cardCancel(-90, -60, { cardKept: true });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const box = await screen.findByTestId("card-cancel-past-confirm");
+    fireEvent.click(within(box).getByRole("button", { name: "Mark no-show" }));
+    expect(await screen.findByTestId("no-show-waive")).toBeTruthy();
+    expect(noShow).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it("no kept card: the card's two taps mark it, as before", async () => {
+    await cardCancel(-90, -60);
+    fireEvent.click(screen.getByTestId("card-no-show"));
+    fireEvent.click(screen.getByTestId("card-no-show"));
+    await waitFor(() => expect(noShow).toHaveBeenCalledWith("appt1"));
+    expect(getDetail).not.toHaveBeenCalled();
   });
 });
 

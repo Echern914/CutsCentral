@@ -1946,10 +1946,14 @@ export async function correctCompletedVisitAction(
  */
 export async function noShowAppointmentAction(
   id: string,
+  opts: { waiveFee?: boolean } = {},
 ): Promise<{ ok: boolean; error?: string; message?: string; card?: NoShowChargeResult | null }> {
+  // `waiveFee`: mark it without charging the no-show fee (the card is let go).
+  // Sent only when asked for, so a plain mark sends exactly what it always did.
   const res = await apiSend<{ card?: NoShowChargeResult | null }>(
     "POST",
     `/api/booking/appointments/${encodeURIComponent(id)}/no-show`,
+    opts.waiveFee === true ? { waiveFee: true } : undefined,
   );
   if (!res.ok) return { ok: false, error: res.error ?? "failed", message: res.message };
   revalidatePath("/dashboard/booking");

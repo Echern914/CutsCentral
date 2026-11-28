@@ -67,7 +67,10 @@ export function noShowChargeResult(result: SettleResult): NoShowChargeResult | n
       // Only a client's own cancel is held, and no barber waits on its answer.
       return null;
     case "released":
-      return { kind: "not_charged", why: result.why === "fees_off" ? "fees_off" : "no_fee_due" };
+      return {
+        kind: "not_charged",
+        why: result.why === "fees_off" ? "fees_off" : result.why === "waived" ? "waived" : "no_fee_due",
+      };
     case "none":
       return result.why ? { kind: "not_charged", why: result.why } : null;
   }
@@ -86,6 +89,14 @@ export async function settleCardOnFile(params: {
    * instead of charging it.
    */
   barberApproved?: boolean;
+  /**
+   * The BARBER marked this no-show and chose not to charge its fee (POST
+   * /appointments/:id/no-show {waiveFee: true}). A fee that would have been
+   * due is not charged: the card is let go and the appointment's
+   * cardFeeWaivedAt records the choice. Read for a NO_SHOW only; it can
+   * never make a charge happen, only stop one.
+   */
+  waiveNoShowFee?: boolean;
   priceAtBooking: unknown;
   serviceName: string | null;
   startsAt: Date;
@@ -132,6 +143,26 @@ export async function settleCardOnFile(params: {
           : "no_fee_due";
       await releaseCardOnFile({ shopId: params.shopId, appointmentId: params.appointmentId, reason: why });
       return { action: "released", why };
+    }
+
+    // 🔴 THE BARBER CHOSE NOT TO CHARGE IT (Eric, 2026-11-28: "mark a client
+    // as a no show but choose whether ima charge or not"). Only after the fee
+    // is known to be due, so "waived" is never said of a fee that never was.
+    // Stamped first: if the release below fails, the record still says no
+    // fee was taken on purpose, and nothing charges the card either way.
+    if (params.outcome === "NO_SHOW" && params.waiveNoShowFee === true) {
+      await runWithShop(params.shopId, (tx) =>
+        tx.appointment.updateMany({
+          where: { id: params.appointmentId, shopId: params.shopId },
+          data: { cardFeeWaivedAt: params.now },
+        }),
+      );
+      await releaseCardOnFile({
+        shopId: params.shopId,
+        appointmentId: params.appointmentId,
+        reason: "no_show_fee_waived",
+      });
+      return { action: "released", why: "waived" };
     }
 
     // 🔴 THE BARBER APPROVES IT FIRST (Shop.cardFeeNeedsApproval). The CLIENT

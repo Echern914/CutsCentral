@@ -959,7 +959,12 @@ export type NoShowChargeResult =
   | { kind: "setup_problem"; cents: number }
   /** Stripe's answer never arrived; the reconciler will read it. */
   | { kind: "pending"; cents: number }
-  | { kind: "not_charged"; why: "fees_off" | "no_fee_due" | "no_card" | "already" };
+  /**
+   * `waived`: the barber marked the no-show and chose not to charge the fee
+   * that was due (Eric, 2026-11-28: "mark a client as a no show but choose
+   * whether ima charge or not"). The card is let go, like any uncharged close.
+   */
+  | { kind: "not_charged"; why: "fees_off" | "no_fee_due" | "no_card" | "already" | "waived" };
 
 /**
  * A bank's decline code in the barber's words. Never Stripe's message text
@@ -1023,6 +1028,11 @@ export function describeNoShowChargeResult(
           return { text: "Nothing was charged: no card was saved on this booking.", tone: "muted" };
         case "already":
           return { text: "Nothing more was charged: this card was already charged or tried.", tone: "muted" };
+        case "waived":
+          return {
+            text: "Nothing was charged: you waived the no-show fee, and the saved card was let go.",
+            tone: "muted",
+          };
       }
   }
 }

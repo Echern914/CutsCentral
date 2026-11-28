@@ -398,9 +398,13 @@ export async function cancelAppointment(
   //   {lateCancelFee}). Every other applyPolicyFee caller is the client's own
   //   cancel, whose fee waits for the barber at a shop that approves fees
   //   first (Shop.cardFeeNeedsApproval - services/cardOnFileSettle.ts).
+  // waiveNoShowFee: on a NO_SHOW, the barber chose not to charge the fee a
+  //   kept card would owe (POST /appointments/:id/no-show {waiveFee}). It
+  //   only ever stops a charge; see services/cardOnFileSettle.ts.
   opts: {
     applyPolicyFee?: boolean;
     barberApprovedFee?: boolean;
+    waiveNoShowFee?: boolean;
     suppressSlotOpened?: boolean;
     initiator?: "customer" | "barber";
     onlyFrom?: Array<"PENDING" | "BOOKED" | "COMPLETED" | "NO_SHOW">;
@@ -681,6 +685,7 @@ export async function cancelAppointment(
       outcome,
       applyPolicyFee: Boolean(opts.applyPolicyFee),
       barberApproved: opts.barberApprovedFee === true,
+      waiveNoShowFee: opts.waiveNoShowFee === true,
       priceAtBooking: result.priceAtBooking,
       serviceName: result.serviceName,
       startsAt: result.startsAt,

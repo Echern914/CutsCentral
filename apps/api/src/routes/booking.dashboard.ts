@@ -2210,6 +2210,11 @@ interface AgendaRow {
   // shops only) - drives the "Reward ready - apply to this visit?" prompt.
   // Skipping is a UI dismiss; the reward stays ready until actually applied.
   rewardReady: { rewardId: string; rewardName: string; punchCost: number } | null;
+  // Dollars tipped on this booking (online net of refunds, plus a recorded
+  // cash tip). Absent when there is none.
+  tip?: number;
+  // A card is kept that a no-show fee could be charged to. Absent otherwise.
+  cardKept?: true;
   // Which AgendaCategory this row counts toward on the day gauge ("Haircuts
   // 10/12") - a ServiceGroup id when the service is grouped, else the Service
   // id. null = uncategorized: a block, or a synced visit whose serviceName
@@ -2344,6 +2349,8 @@ type ApptAgendaRow = {
     capturedAmount: number | null;
     refundedAmount: number;
   }[];
+  // The card kept for a no-show or late-cancel fee, if any.
+  cardOnFile: { status: string } | null;
 };
 
 /** Dollars collected AT THE CHAIR (null until the barber checks the cut out). */
@@ -2602,6 +2609,8 @@ bookingDashboardRouter.get("/agenda", async (req, res) => {
           where: { purpose: { in: [...TAKINGS_PAYMENT_PURPOSES] } },
           select: { status: true, amount: true, capturedAmount: true, refundedAmount: true },
         },
+        // Whether a card is kept, so the card's No-show can offer "no fee".
+        cardOnFile: { select: { status: true } },
       },
     })) as unknown as ApptAgendaRow[];
     if (rows.length >= BOOKING_CAP) truncated = true;
@@ -2724,6 +2733,10 @@ bookingDashboardRouter.get("/agenda", async (req, res) => {
       // Dollars, like `price`. Absent when there is no tip, so a day with no
       // tips sends exactly what it sent before.
       ...(tipCentsByAppt.has(a.id) ? { tip: tipCentsByAppt.get(a.id)! / 100 } : {}),
+      // A card is kept that a no-show fee could be charged to, so the card's
+      // No-show offers "No fee" beside it. Absent otherwise. Whether a fee is
+      // actually due stays the server's call at the mark.
+      ...(a.cardOnFile?.status === "saved" ? { cardKept: true } : {}),
       rewardReady:
         a.clientId !== null
           ? (rewardReadyByClient.get(a.clientId) ?? null)
@@ -5301,9 +5314,18 @@ bookingDashboardRouter.post("/appointments/:id/no-show", async (req, res) => {
   // refusal as a booking that was never BOOKED.
   // What the kept card did, so the sheet can SAY it instead of a bare
   // "Marked no-show" (Drick, 2026-10-22: "the card on file cant be charged").
+  //
+  // 🔴 THE BARBER CHOOSES WHETHER TO CHARGE (Eric, 2026-11-28: "mark a client
+  // as a no show but choose whether ima charge or not"). `waiveFee: true`
+  // marks it without the fee: the kept card is let go and nothing is charged.
+  // Only the literal `true` waives; anything else is today's behaviour, so an
+  // old client or a malformed body can never skip a fee by accident - and no
+  // value here can ever cause a charge.
+  const waiveFee = req.body?.waiveFee === true;
   let card: NoShowChargeResult | null = null;
   const ok = await cancelAppointment(shopId, req.params.id!, "NO_SHOW", new Date(), {
     onlyFrom: ["BOOKED"],
+    waiveNoShowFee: waiveFee,
     onCardSettled: (settled) => {
       card = noShowChargeResult(settled);
     },

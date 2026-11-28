@@ -279,6 +279,9 @@ export interface AgendaRow {
   // Tip dollars left on this booking (online and recorded), for the day's
   // "+ $40 tips". Absent = no tip.
   tip?: number;
+  // A card is kept that a no-show fee could be charged to: the card's
+  // No-show opens the sheet's confirm (charge or no fee). Absent = none.
+  cardKept?: true;
 }
 
 /**

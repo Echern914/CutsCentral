@@ -157,9 +157,16 @@ describe("describeNoShowChargeResult", () => {
   });
 
   it("nothing charged names the reason", () => {
-    for (const why of ["fees_off", "no_fee_due", "no_card", "already"] as const) {
+    for (const why of ["fees_off", "no_fee_due", "no_card", "already", "waived"] as const) {
       expect(describeNoShowChargeResult({ kind: "not_charged", why }, null).text).toMatch(/^Nothing/);
     }
+  });
+
+  it("a waived fee says the barber chose it and the card was let go", () => {
+    expect(describeNoShowChargeResult({ kind: "not_charged", why: "waived" }, "4242")).toEqual({
+      text: "Nothing was charged: you waived the no-show fee, and the saved card was let go.",
+      tone: "muted",
+    });
   });
 });
 

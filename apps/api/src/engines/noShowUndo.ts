@@ -237,8 +237,10 @@ export async function undoNoShow(input: {
     });
     const moved = await tx.appointment.updateMany({
       where: { id: appt.id, shopId, status: "NO_SHOW" },
-      // Un-hide it too: a restored booking the barber can't see is lost.
-      data: { status: "BOOKED", dismissedAt: null },
+      // Un-hide it too: a restored booking the barber can't see is lost. A
+      // no-show fee the barber waived goes with the no-show: a booked
+      // appointment must not carry a "waived" line for a fee it never owed.
+      data: { status: "BOOKED", dismissedAt: null, cardFeeWaivedAt: null },
     });
     if (moved.count === 0) throw new UndoNoShowRefusedError("not_no_show");
     await tx.appointmentStatusChange.create({
