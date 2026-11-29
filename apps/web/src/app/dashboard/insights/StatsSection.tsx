@@ -61,10 +61,12 @@ export function StatsSection({
           <p className="text-[11px] text-muted">
             {peek
               ? "This period next to the last one, in your shop's time."
-              : `The last ${stats.periods.length} ${stats.grain}s, in your shop's time. Tap a bar for its number.`}
+              : `The last ${stats.periods.length} ${stats.grain}s, in your shop's time. Tap a bar and the big number shows that ${stats.grain}. The gold bar is ${currentPeriodName(stats.grain).toLowerCase()}.`}
             {likeForLike && (
               <span data-testid="stats-basis">
-                {` Arrows compare this ${stats.grain} so far with last ${stats.grain} up to the same point.`}
+                {stats.grain === "day"
+                  ? " Arrows compare today so far with yesterday up to the same point."
+                  : ` Arrows compare this ${stats.grain} so far with last ${stats.grain} up to the same point.`}
               </span>
             )}
             {pending && " Updating…"}
@@ -124,6 +126,11 @@ function fmtHours(min: number): string {
   return h >= 10 ? `${Math.round(h)}h` : `${Math.round(h * 10) / 10}h`;
 }
 
+/** What the period in progress is called under the big number. */
+export function currentPeriodName(noun: string): string {
+  return noun === "day" ? "Today" : `This ${noun}`;
+}
+
 /** One number in its unit. Null = there was nothing to measure (no priced visit). */
 export function fmtStat(unit: StatsUnit, v: number | null): string {
   if (v === null) return "–";
@@ -178,15 +185,34 @@ function StatCard({
   const previous = last > 0 ? (likeForLike ? previousToDate : (values[last - 1] ?? null)) : null;
   const trend = statsTrend(previous, current, spec.higherIsBetter);
   const max = Math.max(1, ...values.map((v) => v ?? 0));
+  // THE BIG NUMBER FOLLOWS THE TAPPED BAR. It used to stay on the current
+  // period while the tapped bar's value appeared in 10px type under the chart,
+  // which is the one number the owner was tapping to read. Now the headline is
+  // the tapped period, the line under it says which one, and the gold bar (or
+  // the bottom-right corner, which never moves) is the way back to now.
   const shown = selected ?? last;
+  const viewingPast = shown !== last;
+  const period = viewingPast ? (periods[shown]?.fullLabel ?? "") : currentPeriodName(noun);
   const readout = `${periods[shown]?.fullLabel ?? ""}: ${fmtStat(spec.unit, values[shown] ?? null)}`;
 
   return (
     <div className="flex min-w-0" data-testid={`stat-${metric}`}>
     <Card className="flex min-w-0 flex-1 flex-col p-3.5">
       <p title={spec.hint} className="text-[10px] uppercase tracking-wide text-muted">{label}</p>
-      <p className="mt-0.5 font-display text-2xl tabular-nums text-offwhite [overflow-wrap:anywhere]">
-        {fmtStat(spec.unit, current)}
+      <p
+        className="mt-0.5 font-display text-2xl tabular-nums text-offwhite [overflow-wrap:anywhere]"
+        data-testid={`stat-${metric}-value`}
+      >
+        {fmtStat(spec.unit, values[shown] ?? null)}
+      </p>
+      {/* Which period the big number is. Always there, so the card does not
+          jump when a bar is tapped; brighter while it is not the current one. */}
+      <p
+        className={cn("truncate text-[11px] leading-4", viewingPast ? "text-offwhite" : "text-muted")}
+        data-testid={`stat-${metric}-period`}
+        data-viewing={viewingPast ? "past" : "current"}
+      >
+        {period}
       </p>
 
       {showBars && (
@@ -220,7 +246,14 @@ function StatCard({
                     className={cn(
                       "block w-full rounded-t-[3px] transition-colors duration-150 ease-out",
                       pct === 0 ? "h-[2px] bg-muted/25" : "",
-                      pct > 0 && (isCurrent ? "bg-gold" : "bg-muted/35 group-hover:bg-muted/60"),
+                      // Gold is always "now". A tapped earlier bar goes bright,
+                      // so the bar and the big number read as one thing.
+                      pct > 0 &&
+                        (isCurrent
+                          ? "bg-gold"
+                          : isSelected
+                            ? "bg-offwhite/80"
+                            : "bg-muted/35 group-hover:bg-muted/60"),
                       isSelected && "outline outline-1 outline-offset-1 outline-offwhite",
                     )}
                     style={pct > 0 ? { height: `${pct}%` } : undefined}
@@ -229,16 +262,17 @@ function StatCard({
               );
             })}
           </div>
-          {/* The tapped (or focused) bar's exact number. Polite live region,
-              so a screen reader hears it without losing its place. */}
-          <p className="mt-1 min-h-[1rem] truncate text-[10px] tabular-nums text-muted" aria-live="polite" data-testid={`stat-${metric}-readout`}>
+          {/* The tapped (or focused) bar, in words, for a screen reader: a
+              polite live region, so it is heard without losing its place. The
+              eye reads the same thing from the big number above. */}
+          <p className="sr-only" aria-live="polite" data-testid={`stat-${metric}-readout`}>
             {selected === null ? "" : readout}
           </p>
         </>
       )}
 
       {/* Previous vs current, the way the other app showed it. */}
-      <div className="mt-auto flex items-end justify-between gap-2 pt-1 text-[10px] tabular-nums">
+      <div className="mt-auto flex items-end justify-between gap-2 pt-2 text-[10px] tabular-nums">
         <span className="min-w-0 truncate text-muted">
           {last > 0 && (
             <>

@@ -36,6 +36,16 @@ export interface WhatsNewEntry {
 /** Newest first. New entries go at the TOP. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-11-29-insights-bar-headline",
+    date: "2026-11-29",
+    kind: "fix",
+    title: "Insights: tap a bar and the big number switches",
+    body:
+      "On Insights, tapping a bar now changes the big number at the top of that box to that day, week or month, " +
+      "with its date right under it. No more squinting at a tiny number at the bottom. Tap the gold bar to come " +
+      "back to today, this week or this month.",
+  },
+  {
     id: "2026-11-28-tablet-appointment-check-in",
     date: "2026-11-28",
     kind: "feature",

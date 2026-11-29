@@ -7,7 +7,8 @@ import type { Goal, InsightsData, StatsData } from "./page";
  * The Stats strip at the top of Insights, and the suggested goal under it.
  *
  *  - the Day / Week / Month switch fetches and shows THAT grain's series;
- *  - tapping (or focusing) a bar shows its period and exact value;
+ *  - tapping (or focusing) a bar switches the card's BIG number to that period
+ *    and names it; the gold bar brings it back to now;
  *  - previous vs current carries an arrow whose colour follows good/bad, and
  *    no-shows going UP is bad news;
  *  - "Use this goal" saves the suggestion through the ordinary goals action;
@@ -97,27 +98,122 @@ describe("a stat card", () => {
     );
   }
 
-  it("tapping a bar shows that period's exact value; focusing one does too", () => {
+  const big = (key: string) => screen.getByTestId(`stat-${key}-value`).textContent;
+  const periodLine = (key: string) => screen.getByTestId(`stat-${key}-period`);
+
+  it("before any tap the big number is the current period, and says so", () => {
+    renderSection(weekStats());
+    expect(big("bookings")).toBe("50");
+    expect(periodLine("bookings").textContent).toBe("This week");
+    expect(periodLine("bookings").getAttribute("data-viewing")).toBe("current");
+    expect(big("revenue")).toBe("$2,400.50");
+  });
+
+  it("tapping a bar switches the BIG number to that period and names it", () => {
+    // Asked for by shop owners: the tapped bar's value used to appear in tiny
+    // type under the chart while the big number stayed where it was.
     renderSection(weekStats());
     const bookings = card("bookings");
-    const readout = screen.getByTestId("stat-bookings-readout");
-    expect(readout.textContent).toBe("");
     fireEvent.click(within(bookings).getByRole("button", { name: "Week of Jun 8: 57" }));
-    expect(readout.textContent).toBe("Week of Jun 8: 57");
+    expect(big("bookings")).toBe("57");
+    expect(periodLine("bookings").textContent).toBe("Week of Jun 8");
+    expect(periodLine("bookings").getAttribute("data-viewing")).toBe("past");
     expect(
       within(bookings).getByRole("button", { name: "Week of Jun 8: 57" }).getAttribute("aria-pressed"),
     ).toBe("true");
-    fireEvent.focus(within(card("revenue")).getByRole("button", { name: "Week of Jun 15: $2,400.50" }));
-    expect(screen.getByTestId("stat-revenue-readout").textContent).toBe("Week of Jun 15: $2,400.50");
+    // The corner still reads the current period, so "now" is never lost.
+    expect(bookings.textContent).toContain("Jun 15 · 50");
+    // One card's tap never moves another card's number.
+    expect(big("revenue")).toBe("$2,400.50");
+    expect(periodLine("revenue").textContent).toBe("This week");
   });
 
-  it("a real tap (focus, THEN click) leaves the readout open", () => {
+  it("focusing a bar switches the big number too, in that bar's own unit", () => {
+    renderSection(weekStats());
+    fireEvent.focus(within(card("revenue")).getByRole("button", { name: "Week of Jun 8: $2,150" }));
+    expect(big("revenue")).toBe("$2,150");
+    expect(periodLine("revenue").textContent).toBe("Week of Jun 8");
+    fireEvent.focus(within(card("hoursBooked")).getByRole("button", { name: "Week of Jun 8: 10h" }));
+    expect(big("hoursBooked")).toBe("10h");
+  });
+
+  it("tapping the gold bar brings the big number back to now", () => {
+    renderSection(weekStats());
+    const bookings = card("bookings");
+    fireEvent.click(within(bookings).getByRole("button", { name: "Week of Jun 8: 57" }));
+    expect(big("bookings")).toBe("57");
+    fireEvent.click(within(bookings).getByRole("button", { name: "Week of Jun 15: 50" }));
+    expect(big("bookings")).toBe("50");
+    expect(periodLine("bookings").textContent).toBe("This week");
+    expect(periodLine("bookings").getAttribute("data-viewing")).toBe("current");
+  });
+
+  it("a period with nothing to measure reads as a dash up top, not as zero or the wrong period", () => {
+    // Avg ticket: $40 for the week of Jun 8, nothing priced yet this week.
+    renderSection(weekStats());
+    expect(big("avgTicket")).toBe("–");
+    fireEvent.click(within(card("avgTicket")).getByRole("button", { name: "Week of Jun 8: $40" }));
+    expect(big("avgTicket")).toBe("$40");
+    fireEvent.click(within(card("avgTicket")).getByRole("button", { name: "Week of Jun 15: –" }));
+    expect(big("avgTicket")).toBe("–");
+  });
+
+  it("the tapped bar is said aloud for a screen reader, without a second number on screen", () => {
+    renderSection(weekStats());
+    const readout = screen.getByTestId("stat-bookings-readout");
+    expect(readout.textContent).toBe("");
+    expect(readout.getAttribute("aria-live")).toBe("polite");
+    expect(readout.className).toContain("sr-only");
+    fireEvent.click(within(card("bookings")).getByRole("button", { name: "Week of Jun 8: 57" }));
+    expect(readout.textContent).toBe("Week of Jun 8: 57");
+  });
+
+  it("names the current period in the grain's own words, and the hint says what a tap does", () => {
+    const view = renderSection(weekStats());
+    expect(screen.getByText(/Tap a bar and the big number shows that week\. The gold bar is this week\./)).toBeTruthy();
+    view.unmount();
+    renderSection(
+      weekStats({
+        grain: "day",
+        periods: [
+          { key: "2026-06-16", label: "Tue", fullLabel: "Tue, Jun 16" },
+          { key: "2026-06-17", label: "Wed", fullLabel: "Wed, Jun 17" },
+        ],
+        metrics: [{ key: "bookings", locked: false, values: [9, 4], previousToDate: 2 }],
+      }),
+    );
+    // "This day so far with last day" is not how anyone says it.
+    expect(screen.getByTestId("stats-basis").textContent).toBe(
+      " Arrows compare today so far with yesterday up to the same point.",
+    );
+    expect(periodLine("bookings").textContent).toBe("Today");
+    expect(screen.getByText(/shows that day\. The gold bar is today\./)).toBeTruthy();
+    fireEvent.click(within(card("bookings")).getByRole("button", { name: "Tue, Jun 16: 9" }));
+    expect(periodLine("bookings").textContent).toBe("Tue, Jun 16");
+    expect(big("bookings")).toBe("9");
+  });
+
+  it("a tapped earlier bar goes bright, and gold stays the current period's alone", () => {
+    renderSection(weekStats());
+    const bars = within(card("bookings")).getAllByRole("button");
+    const fill = (b: HTMLElement) => b.querySelector("span")!.className;
+    fireEvent.click(bars[0]!);
+    expect(fill(bars[0]!)).toContain("bg-offwhite/80");
+    expect(fill(bars[0]!)).not.toContain("bg-gold");
+    expect(fill(bars[1]!)).toContain("bg-gold");
+    fireEvent.click(bars[1]!);
+    expect(fill(bars[1]!)).toContain("bg-gold");
+    expect(fill(bars[0]!)).not.toContain("bg-offwhite/80");
+  });
+
+  it("a real tap (focus, THEN click) leaves the big number on the tapped bar", () => {
     // A browser focuses a button on pointer-down and clicks on pointer-up. A
     // toggle on click would undo the select the focus just made.
     renderSection(weekStats());
     const bar = within(card("bookings")).getByRole("button", { name: "Week of Jun 8: 57" });
     fireEvent.focus(bar);
     fireEvent.click(bar);
+    expect(big("bookings")).toBe("57");
     expect(screen.getByTestId("stat-bookings-readout").textContent).toBe("Week of Jun 8: 57");
   });
 
@@ -189,8 +285,10 @@ describe("a stat card", () => {
       }),
     );
     expect(card("bookings").textContent).toContain("Jun 15 · 50");
-    // No bar history on the peek.
+    // No bar history on the peek: the big number is this week and stays there.
     expect(within(card("bookings")).queryAllByRole("button")).toHaveLength(0);
+    expect(big("bookings")).toBe("50");
+    expect(periodLine("bookings").textContent).toBe("This week");
     for (const key of ["hoursBooked", "newClients", "noShows"]) {
       expect(card(key).getAttribute("data-locked")).toBe("true");
       expect(card(key).textContent).toMatch(/Premium/);
