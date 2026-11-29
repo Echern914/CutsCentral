@@ -525,6 +525,18 @@ describe("findHelp — what shipped late September", () => {
     ["send to only gold clients", "message-all-clients"],
     ["send to people who had a haircut", "message-by-service"],
     ["message clients who had a service", "message-by-service"],
+    // Tidying the By service list (2026-11-29). What the shop owner actually
+    // typed was "Any way for me to remove some from here?" under a screenshot;
+    // with no screenshot those words name nothing, so it is NOT pinned here -
+    // answering it confidently would be a guess.
+    ["can I remove some from the by service list", "message-service-list-edit"],
+    ["the by service list is too long", "message-service-list-edit"],
+    ["take old acuity names off the list", "message-service-list-edit"],
+    ["what does edit list do", "message-service-list-edit"],
+    ["how do I bring a service back to the list", "message-service-list-edit"],
+    // ...and it must not take the booking-page question, which has consequences.
+    ["hide a service", "hidden-service"],
+    ["hide a service from my booking page", "hidden-service"],
     // The Clients list's service filter (2026-11-12: a barber asked it word for word)
     [
       "Is there a way i can look at all the people that have booked braids/retwist in x amount of time",

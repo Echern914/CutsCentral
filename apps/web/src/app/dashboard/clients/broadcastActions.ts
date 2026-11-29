@@ -21,6 +21,8 @@ export interface ServiceOption {
   /** menu = on the shop's menu; synced = a name only the old booking system used. */
   source: "menu" | "synced";
   clients: number;
+  /** The shop took it off this list. Still sent, so it can be offered back. */
+  hidden?: boolean;
 }
 
 export interface BroadcastPreview {
@@ -89,6 +91,22 @@ export async function broadcastServiceOptionsAction(
   );
   if (!res.ok || !res.data) return { ok: false };
   return { ok: true, options: res.data.options };
+}
+
+/**
+ * Take services off the "By service" list, or put them back.
+ *
+ * A change, not the whole set: the page only knows the services of the list it
+ * is showing, so it says what moved and the server keeps the rest. Only the
+ * list changes - no message's audience, nothing on the menu or booking page.
+ */
+export async function changeHiddenServicesAction(change: {
+  hide: string[];
+  show: string[];
+}): Promise<{ ok: boolean; hidden?: number; message?: string }> {
+  const res = await apiSend<{ ok: boolean; hidden: number }>("PATCH", "/api/broadcasts/services/hidden", change);
+  if (!res.ok || !res.data) return { ok: false, message: res.message };
+  return { ok: true, hidden: res.data.hidden };
 }
 
 /**

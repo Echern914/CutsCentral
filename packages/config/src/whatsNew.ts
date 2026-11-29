@@ -36,6 +36,16 @@ export interface WhatsNewEntry {
 /** Newest first. New entries go at the TOP. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-11-29-hide-message-services",
+    date: "2026-11-29",
+    kind: "feature",
+    title: "Messages: hide services you never message about",
+    body:
+      "In Message, By service now has Edit list. Untick the services you don't want to see there, or hide them " +
+      "all and tick back the few you use, then Save. Only that list changes: your menu, booking page and client " +
+      "history stay the same, and you can bring one back any time.",
+  },
+  {
     id: "2026-11-29-insights-bar-headline",
     date: "2026-11-29",
     kind: "fix",

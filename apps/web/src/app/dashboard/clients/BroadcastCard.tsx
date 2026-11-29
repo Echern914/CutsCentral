@@ -12,6 +12,7 @@ import { useVocab } from "@/components/VocabProvider";
 import { cn } from "@/lib/cn";
 import {
   broadcastServiceOptionsAction,
+  changeHiddenServicesAction,
   listBroadcastsAction,
   previewBroadcastAction,
   removeBroadcastAction,
@@ -502,6 +503,7 @@ export function BroadcastCard({
                   options={serviceOptions}
                   failure={optionsFailure}
                   onRetry={() => setOptionsTry((n) => n + 1)}
+                  onListChanged={() => setOptionsTry((n) => n + 1)}
                   picked={serviceKeys}
                   onToggle={toggleService}
                   sinceDays={sinceDays}
@@ -667,11 +669,19 @@ export function BroadcastCard({
  * Each service says how many had it, so a pick that reaches three people looks
  * like three people. A picked service is always listed, whatever the search or
  * the fold says, so a pick can never be hidden and forgotten.
+ *
+ * 🔴 THE SHOP DECIDES WHAT IS ON THE LIST. A shop that moved over from another
+ * booking system asked "any way for me to remove some from here?" - seventy
+ * names, most of them old ones it will never message about. "Edit list" lets
+ * the owner hide those. A hidden service is off this list and nothing else:
+ * one that is PICKED still shows (a message aimed at it must say so), and
+ * hiding never changes who a message reaches.
  */
 function ServicePicker({
   options,
   failure,
   onRetry,
+  onListChanged,
   picked,
   onToggle,
   sinceDays,
@@ -680,6 +690,8 @@ function ServicePicker({
   options: ServiceOption[] | null;
   failure: LoadFailure | null;
   onRetry: () => void;
+  /** The shop hid or put back services: read the list again. */
+  onListChanged: () => void;
   picked: string[];
   onToggle: (key: string) => void;
   sinceDays: SinceDays;
@@ -687,14 +699,23 @@ function ServicePicker({
 }) {
   const [q, setQ] = useState("");
   const [showAll, setShowAll] = useState(false);
+  const [editing, setEditing] = useState(false);
+  // What the last save did, said in the box it happened in.
+  const [savedNote, setSavedNote] = useState<string | null>(null);
+  // Off the list unless it is picked: a pick is never out of sight.
+  const listed = useMemo(
+    () => (options ?? []).filter((o) => !o.hidden || picked.includes(o.key)),
+    [options, picked],
+  );
+  const hiddenCount = (options ?? []).filter((o) => o.hidden).length;
   // A long list leads with the services most clients had, so the six on show
   // are the six most likely wanted, and a menu item nobody has booked yet does
   // not take one of the places. A short list keeps the menu's own order.
   const all = useMemo(() => {
-    const list = options ?? [];
+    const list = listed;
     if (list.length <= SERVICES_SHOWN) return list;
     return list.map((o, i) => ({ o, i })).sort((a, b) => b.o.clients - a.o.clients || a.i - b.i).map((x) => x.o);
-  }, [options]);
+  }, [listed]);
   const needle = q.trim().toLowerCase();
   const visible = useMemo(() => {
     if (needle) return all.filter((o) => picked.includes(o.key) || o.label.toLowerCase().includes(needle));
@@ -704,6 +725,22 @@ function ServicePicker({
     return [...head, ...rest];
   }, [all, needle, showAll, picked]);
   const hidden = all.length - visible.length;
+
+  if (editing) {
+    return (
+      <div className="mt-3 rounded-xl border border-subtle px-3 py-3">
+        <ServiceListEditor
+          onCancel={() => setEditing(false)}
+          onSaved={(note) => {
+            setEditing(false);
+            setSavedNote(note);
+            setQ("");
+            onListChanged();
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="mt-3 rounded-xl border border-subtle px-3 py-3">
@@ -739,6 +776,11 @@ function ServicePicker({
           <LoadFailed what="your services" failure={failure} onRetry={onRetry} />
         ) : options === null ? (
           <span className="text-xs text-muted">Loading your services…</span>
+        ) : all.length === 0 && hiddenCount > 0 ? (
+          // Not "No services yet.": they exist, the shop hid them all.
+          <span className="text-xs text-muted">
+            Every service is hidden from this list. Tap Edit list to bring some back.
+          </span>
         ) : all.length === 0 ? (
           <span className="text-xs text-muted">No services yet.</span>
         ) : visible.length === 0 ? (
@@ -775,6 +817,10 @@ function ServicePicker({
                     {o.label}
                   </span>
                   {o.source === "synced" && <span className="block text-[11px] text-muted">From Acuity</span>}
+                  {/* Only ever seen on a pick: hidden and unpicked is not listed. */}
+                  {o.hidden && (
+                    <span className="block text-[11px] text-muted">Hidden from this list, still picked</span>
+                  )}
                 </span>
                 <span className="shrink-0 text-xs tabular-nums text-muted">{o.clients}</span>
               </button>
@@ -783,14 +829,35 @@ function ServicePicker({
         )}
       </div>
 
-      {!needle && all.length > SERVICES_SHOWN && (
-        <button
-          type="button"
-          onClick={() => setShowAll((v) => !v)}
-          className="mt-2 flex min-h-[44px] items-center text-xs font-medium text-gold underline-offset-4 hover:underline"
-        >
-          {showAll ? "Show fewer" : `Show all ${all.length} services`}
-        </button>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4">
+        {!needle && all.length > SERVICES_SHOWN && (
+          <button
+            type="button"
+            onClick={() => setShowAll((v) => !v)}
+            className="flex min-h-[44px] items-center text-xs font-medium text-gold underline-offset-4 hover:underline"
+          >
+            {showAll ? "Show fewer" : `Show all ${all.length} services`}
+          </button>
+        )}
+        {/* Offered once there is a list to tidy. Says how many are hidden, so
+            a service that "went missing" has an obvious place to look. */}
+        {!failure && options !== null && options.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setSavedNote(null);
+              setEditing(true);
+            }}
+            className="ml-auto flex min-h-[44px] items-center text-xs font-medium text-gold underline-offset-4 hover:underline"
+          >
+            {hiddenCount > 0 ? `Edit list · ${hiddenCount} hidden` : "Edit list"}
+          </button>
+        )}
+      </div>
+      {savedNote && (
+        <p role="status" className="text-xs text-emerald-soft">
+          {savedNote}
+        </p>
       )}
       {needle !== "" && hidden > 0 && visible.length > 0 && (
         <p className="mt-2 text-xs text-muted">
@@ -802,6 +869,267 @@ function ServicePicker({
         Counts a finished visit in that time, or one they&apos;re booked in for.
         No-shows and cancellations don&apos;t count.
       </p>
+    </div>
+  );
+}
+
+/**
+ * "Edit list": which services the By service list shows.
+ *
+ * 🔴 EVERY SERVICE, ANY TIME, IN ONE PLACE. The list a message is aimed from
+ * shows one time window; tidying it window by window would mean doing the job
+ * three times. So this always loads the whole list.
+ *
+ * 🔴 ROWS DO NOT MOVE WHEN TAPPED. A row that vanished on tap would put the
+ * next one under the same thumb, and the second tap of a double tap would hide
+ * a service nobody chose. A tapped row stays where it is, dimmed and marked
+ * Hidden, and nothing is stored until Save - Cancel leaves the list as it was.
+ *
+ * 🔴 IT SAYS WHAT HIDING IS NOT. "Remove" next to a service reads like deleting
+ * it. The line at the top says the menu, the booking page and client history
+ * do not change, in those words, before anything is tapped.
+ */
+function ServiceListEditor({
+  onCancel,
+  onSaved,
+}: {
+  onCancel: () => void;
+  /** Called with the line to show under the list once the change is stored. */
+  onSaved: (note: string) => void;
+}) {
+  const [options, setOptions] = useState<ServiceOption[] | null>(null);
+  const [failure, setFailure] = useState<LoadFailure | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  // The keys that will be hidden once saved. Starts as what is hidden now.
+  const [staged, setStaged] = useState<Set<string>>(new Set());
+  const [q, setQ] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // 🔴 A REF, NOT `saving`: two taps in one frame would send the change twice.
+  const savingRef = useRef(false);
+
+  useEffect(() => {
+    let live = true;
+    setOptions(null);
+    setFailure(null);
+    void loadAction(() => broadcastServiceOptionsAction(null)).then((r) => {
+      if (!live) return;
+      if (r.ok && r.value.ok) {
+        const list = r.value.options ?? [];
+        // Most clients first, the order the list itself uses, and fixed for as
+        // long as this is open.
+        const sorted = list.map((o, i) => ({ o, i })).sort((a, b) => b.o.clients - a.o.clients || a.i - b.i).map((x) => x.o);
+        setOptions(sorted);
+        setStaged(new Set(sorted.filter((o) => o.hidden).map((o) => o.key)));
+      } else setFailure(r.ok ? "failed" : r.failure);
+    });
+    return () => {
+      live = false;
+    };
+  }, [attempt]);
+
+  const all = options ?? [];
+  const needle = q.trim().toLowerCase();
+  const matches = needle ? all.filter((o) => o.label.toLowerCase().includes(needle)) : all;
+  const toHide = all.filter((o) => !o.hidden && staged.has(o.key)).map((o) => o.key);
+  const toShow = all.filter((o) => o.hidden && !staged.has(o.key)).map((o) => o.key);
+  const changed = toHide.length + toShow.length > 0;
+  const hiddenNow = all.filter((o) => staged.has(o.key)).length;
+  const showingNow = all.length - hiddenNow;
+
+  function toggle(key: string) {
+    setError(null);
+    setStaged((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  /** Hide or show every row currently listed (all of them, or the search's). */
+  function setAll(hide: boolean) {
+    setError(null);
+    setStaged((prev) => {
+      const next = new Set(prev);
+      for (const o of matches) {
+        if (hide) next.add(o.key);
+        else next.delete(o.key);
+      }
+      return next;
+    });
+  }
+
+  function save() {
+    if (savingRef.current || !changed) return;
+    savingRef.current = true;
+    setSaving(true);
+    setError(null);
+    void (async () => {
+      try {
+        const r = await loadAction(() => changeHiddenServicesAction({ hide: toHide, show: toShow }));
+        if (r.ok && r.value.ok) {
+          const parts = [
+            toHide.length > 0 ? `${toHide.length} hidden` : "",
+            toShow.length > 0 ? `${toShow.length} put back` : "",
+          ].filter(Boolean);
+          onSaved(`Saved: ${parts.join(", ")}. Your menu and booking page didn't change.`);
+          return;
+        }
+        // 🔴 NOTHING WAS STORED, and the picks are still on screen to try again.
+        setError(
+          r.ok
+            ? (r.value.message ?? "Couldn't save that, so nothing changed. Try again.")
+            : r.failure === "stale"
+              ? "This page is out of date, so nothing was saved. Reload it and try again."
+              : "Couldn't save that, so nothing changed. Check your connection and try again.",
+        );
+      } finally {
+        savingRef.current = false;
+        setSaving(false);
+      }
+    })();
+  }
+
+  return (
+    <div role="group" aria-label="Edit the service list">
+      <p className="text-sm font-medium text-offwhite">Choose which services show in this list</p>
+      <p className="mt-1 text-xs text-muted">
+        Untick the ones you don&apos;t want to see here. This only tidies this list: your menu,
+        your booking page and your clients&apos; history don&apos;t change, and you can bring one
+        back any time.
+      </p>
+
+      {failure ? (
+        <LoadFailed className="mt-3" what="your services" failure={failure} onRetry={() => setAttempt((n) => n + 1)} />
+      ) : options === null ? (
+        <p className="mt-3 text-xs text-muted">Loading your services…</p>
+      ) : (
+        <>
+          {all.length > SERVICES_SHOWN && (
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder={`Search ${all.length} services`}
+              aria-label="Search services to hide or show"
+              className={cn(field, "mt-3")}
+            />
+          )}
+          {matches.length > 1 && (
+            <div className="mt-1 flex flex-wrap gap-x-5">
+              <button
+                type="button"
+                onClick={() => setAll(true)}
+                disabled={saving}
+                className="flex min-h-[44px] items-center text-xs font-medium text-gold underline-offset-4 hover:underline disabled:opacity-50"
+              >
+                {needle ? `Hide these ${matches.length}` : `Hide all ${matches.length}`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAll(false)}
+                disabled={saving}
+                className="flex min-h-[44px] items-center text-xs font-medium text-gold underline-offset-4 hover:underline disabled:opacity-50"
+              >
+                {needle ? `Show these ${matches.length}` : `Show all ${matches.length}`}
+              </button>
+            </div>
+          )}
+
+          <div className="mt-1 flex flex-col gap-1" role="group" aria-label="Services to show or hide">
+            {matches.length === 0 ? (
+              <span className="text-xs text-muted">No service matches “{q.trim()}”.</span>
+            ) : (
+              matches.map((o) => {
+                const isHidden = staged.has(o.key);
+                return (
+                  <button
+                    key={o.key}
+                    type="button"
+                    onClick={() => toggle(o.key)}
+                    disabled={saving}
+                    // Pressed = it shows in the list.
+                    aria-pressed={!isHidden}
+                    aria-label={`${o.label}${o.source === "synced" ? " (from Acuity)" : ""} · ${o.clients} · ${
+                      isHidden ? "hidden" : "showing"
+                    }`}
+                    className={cn(
+                      "flex min-h-[44px] w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors",
+                      isHidden ? "border-subtle" : "border-subtle hover:border-strong",
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[11px] font-bold",
+                        isHidden ? "border-subtle-strong text-transparent" : "border-primary bg-primary text-on-primary",
+                      )}
+                    >
+                      ✓
+                    </span>
+                    <span className={cn("min-w-0 flex-1", isHidden && "opacity-60")}>
+                      <span className={cn("line-clamp-2 text-sm text-offwhite", isHidden && "line-through")}>
+                        {o.label}
+                      </span>
+                      {o.source === "synced" && <span className="block text-[11px] text-muted">From Acuity</span>}
+                    </span>
+                    {isHidden && (
+                      <span className="shrink-0 rounded-md border border-subtle px-1.5 py-0.5 text-[11px] text-muted">
+                        Hidden
+                      </span>
+                    )}
+                    <span className={cn("shrink-0 text-xs tabular-nums text-muted", isHidden && "opacity-60")}>
+                      {o.clients}
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </>
+      )}
+
+      {/* The outcome lives next to the buttons, where the thumb already is.
+          🔴 THE BAR STAYS ON SCREEN. Seventy rows put a Save at the bottom of
+          the list several screens down. On a phone it floats just above the
+          tab bar (which is about 3.5rem tall plus the safe area; 5rem left a
+          strip of half-covered row showing under the bar), so Save is always
+          one tap away and "not saved yet" is always in view. */}
+      <div
+        data-testid="service-list-bar"
+        className="sticky bottom-[calc(4rem+var(--cb-safe-bottom))] z-10 mt-3 rounded-2xl border border-subtle bg-charcoal px-3 py-3 shadow-ambient-lg sm:bottom-2"
+      >
+        {options !== null && (
+          <p className="text-xs text-muted" data-testid="service-list-tally">
+            {showingNow} showing · {hiddenNow} hidden
+            {changed ? " · not saved yet" : ""}
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="mt-1 text-sm text-danger-soft">
+            {error}
+          </p>
+        )}
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={save}
+            disabled={!changed || saving}
+            className="min-h-[44px] rounded-xl bg-primary px-5 text-sm font-semibold text-on-primary disabled:opacity-50"
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={saving}
+            className="min-h-[44px] rounded-xl border border-subtle px-5 text-sm font-medium text-offwhite transition-colors hover:bg-offwhite/5 disabled:opacity-50"
+          >
+            {changed ? "Cancel" : "Done"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

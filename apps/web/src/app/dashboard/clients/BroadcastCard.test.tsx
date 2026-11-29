@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { BroadcastCard } from "./BroadcastCard";
 import {
   broadcastServiceOptionsAction,
+  changeHiddenServicesAction,
   listBroadcastsAction,
   previewBroadcastAction,
   removeBroadcastAction,
@@ -29,6 +30,7 @@ vi.mock("./broadcastActions", () => ({
   })),
   sendBroadcastAction: vi.fn(async () => ({ ok: true, recipients: 3 })),
   removeBroadcastAction: vi.fn(async () => ({ ok: true })),
+  changeHiddenServicesAction: vi.fn(async () => ({ ok: true, hidden: 0 })),
   broadcastServiceOptionsAction: vi.fn(async () => ({
     ok: true,
     options: [
@@ -713,5 +715,327 @@ describe("BroadcastCard when a read fails", () => {
     expect(screen.queryByText("No services yet.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("button", { name: "Fade · 4" })).toBeTruthy();
+  });
+});
+
+/**
+ * "Any way for me to remove some from here?" - a shop that moved over from
+ * another booking system carries dozens of old service names in this list.
+ * Edit list lets the owner hide the ones they never message about.
+ *
+ *  - a hidden service is off the list (and the list says how many are hidden);
+ *  - the editor always shows the WHOLE list, any time, and its rows stay put
+ *    when tapped; nothing is stored until Save;
+ *  - Save sends only what changed, once, and the list is read again;
+ *  - a failed save says nothing changed and keeps the ticks on screen;
+ *  - a hidden service that is PICKED still shows, because the message is
+ *    still aimed at it.
+ */
+describe("BroadcastCard by service: editing the list", () => {
+  const base = Array.from({ length: 8 }, (_, i) => ({
+    key: `name:s${i}`,
+    label: i === 7 ? "House Call" : `Service ${i}`,
+    source: "synced" as const,
+    clients: 20 - i,
+  }));
+
+  /** A stand-in for the server: remembers what is hidden, like the real one. */
+  async function withServer(startHidden: string[], run: (server: { hidden: Set<string> }) => Promise<void>) {
+    const server = { hidden: new Set(startHidden) };
+    const options = vi.mocked(broadcastServiceOptionsAction);
+    const change = vi.mocked(changeHiddenServicesAction);
+    const originalOptions = options.getMockImplementation();
+    const originalChange = change.getMockImplementation();
+    options.mockClear();
+    change.mockClear();
+    options.mockImplementation((async () => ({
+      ok: true,
+      options: base.map((o) => ({ ...o, hidden: server.hidden.has(o.key) })),
+    })) as never);
+    change.mockImplementation((async (c: { hide: string[]; show: string[] }) => {
+      for (const k of c.hide) server.hidden.add(k);
+      for (const k of c.show) server.hidden.delete(k);
+      return { ok: true, hidden: server.hidden.size };
+    }) as never);
+    try {
+      await run(server);
+    } finally {
+      options.mockImplementation(originalOptions!);
+      change.mockImplementation(originalChange!);
+    }
+  }
+
+  const listRows = () => within(screen.getByRole("group", { name: "Services" })).getAllByRole("button");
+  const editRows = () => within(screen.getByRole("group", { name: "Services to show or hide" })).getAllByRole("button");
+  const tally = () => screen.getByTestId("service-list-tally").textContent;
+
+  async function openPicker() {
+    render(<BroadcastCard rewardsEnabled />);
+    fireEvent.click(screen.getByRole("button", { name: "By service" }));
+    await screen.findByRole("group", { name: "Services" });
+    await waitFor(() => expect(screen.queryByText("Loading your services…")).toBeNull());
+  }
+
+  async function openEditor() {
+    fireEvent.click(screen.getByRole("button", { name: /^Edit list/ }));
+    await screen.findByRole("group", { name: "Services to show or hide" });
+  }
+
+  it("🔴 a hidden service is off the list, and the list says how many are hidden", async () => {
+    await withServer(["name:s0", "name:s7"], async () => {
+      await openPicker();
+      // 8 services, 2 hidden: the six left all fit, so no fold and no search.
+      expect(listRows().map((b) => b.getAttribute("aria-label"))).toEqual([
+        "Service 1 (from Acuity) · 19",
+        "Service 2 (from Acuity) · 18",
+        "Service 3 (from Acuity) · 17",
+        "Service 4 (from Acuity) · 16",
+        "Service 5 (from Acuity) · 15",
+        "Service 6 (from Acuity) · 14",
+      ]);
+      expect(screen.queryByRole("button", { name: /^Show all/ })).toBeNull();
+      expect(screen.getByRole("button", { name: "Edit list · 2 hidden" })).toBeTruthy();
+    });
+  });
+
+  it("with nothing hidden the button is just Edit list, and the fold counts every service", async () => {
+    await withServer([], async () => {
+      await openPicker();
+      expect(screen.getByRole("button", { name: "Edit list" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Show all 8 services" })).toBeTruthy();
+    });
+  });
+
+  it("Edit list opens the WHOLE list, any time, with what is hidden marked", async () => {
+    await withServer(["name:s7"], async () => {
+      await openPicker();
+      expect(vi.mocked(broadcastServiceOptionsAction)).toHaveBeenLastCalledWith(365);
+      await openEditor();
+      // Any time, whatever window the list was on.
+      expect(vi.mocked(broadcastServiceOptionsAction)).toHaveBeenLastCalledWith(null);
+      const rows = editRows();
+      expect(rows).toHaveLength(8);
+      expect(rows[7]!.getAttribute("aria-label")).toBe("House Call (from Acuity) · 13 · hidden");
+      expect(rows[7]!.getAttribute("aria-pressed")).toBe("false");
+      expect(rows[0]!.getAttribute("aria-label")).toBe("Service 0 (from Acuity) · 20 · showing");
+      expect(rows[0]!.getAttribute("aria-pressed")).toBe("true");
+      expect(tally()).toBe("7 showing · 1 hidden");
+      // It says what hiding is not, before anything is tapped.
+      expect(screen.getByText(/your menu,\s+your booking page and your clients. history don.t change/)).toBeTruthy();
+      // Nothing changed yet: nothing to save, and the way out reads Done.
+      expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+    });
+  });
+
+  it("🔴 a tapped row stays where it is, and nothing is stored until Save", async () => {
+    await withServer([], async () => {
+      await openPicker();
+      await openEditor();
+      const before = editRows().map((b) => b.getAttribute("aria-label")!.replace(/ · (hidden|showing)$/, ""));
+      fireEvent.click(editRows()[1]!);
+      fireEvent.click(editRows()[4]!);
+      const after = editRows();
+      expect(after.map((b) => b.getAttribute("aria-label")!.replace(/ · (hidden|showing)$/, ""))).toEqual(before);
+      expect(after[1]!.getAttribute("aria-pressed")).toBe("false");
+      expect(after[4]!.getAttribute("aria-pressed")).toBe("false");
+      expect(tally()).toBe("6 showing · 2 hidden · not saved yet");
+      expect(vi.mocked(changeHiddenServicesAction)).not.toHaveBeenCalled();
+      // Tapping again brings it back, and with nothing changed there is nothing to save.
+      fireEvent.click(editRows()[1]!);
+      fireEvent.click(editRows()[4]!);
+      expect(tally()).toBe("8 showing · 0 hidden");
+      expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    });
+  });
+
+  it("🔴 Save sends only what changed, then the list is read again without them", async () => {
+    await withServer(["name:s7"], async (server) => {
+      await openPicker();
+      await openEditor();
+      fireEvent.click(editRows()[0]!); // hide Service 0
+      fireEvent.click(editRows()[7]!); // put House Call back
+      vi.mocked(broadcastServiceOptionsAction).mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(vi.mocked(changeHiddenServicesAction)).toHaveBeenCalledTimes(1));
+      // The service that was already showing and the ones untouched are not in it.
+      expect(vi.mocked(changeHiddenServicesAction)).toHaveBeenCalledWith({ hide: ["name:s0"], show: ["name:s7"] });
+      expect([...server.hidden]).toEqual(["name:s0"]);
+      // Back on the list, read again for the window it was on.
+      await screen.findByRole("group", { name: "Services" });
+      await waitFor(() => expect(vi.mocked(broadcastServiceOptionsAction)).toHaveBeenLastCalledWith(365));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Edit list · 1 hidden" })).toBeTruthy());
+      expect(screen.queryByRole("button", { name: /^Service 0 / })).toBeNull();
+      expect(screen.getByRole("status").textContent).toBe(
+        "Saved: 1 hidden, 1 put back. Your menu and booking page didn't change.",
+      );
+    });
+  });
+
+  it("Cancel stores nothing and leaves the list as it was", async () => {
+    await withServer([], async () => {
+      await openPicker();
+      await openEditor();
+      fireEvent.click(editRows()[0]!);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await screen.findByRole("group", { name: "Services" });
+      expect(vi.mocked(changeHiddenServicesAction)).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Edit list" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Service 0 (from Acuity) · 20" })).toBeTruthy();
+    });
+  });
+
+  it("🔴 three taps on Save in one frame send the change once", async () => {
+    await withServer([], async () => {
+      await openPicker();
+      await openEditor();
+      fireEvent.click(editRows()[2]!);
+      const save = screen.getByRole("button", { name: "Save" });
+      // One act: React does not re-render between the taps, so `disabled` is
+      // not what stops the second one.
+      act(() => {
+        save.click();
+        save.click();
+        save.click();
+      });
+      await screen.findByRole("group", { name: "Services" });
+      expect(vi.mocked(changeHiddenServicesAction)).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("🔴 a refused save says nothing changed, keeps the ticks, and can be tried again", async () => {
+    await withServer([], async (server) => {
+      await openPicker();
+      await openEditor();
+      fireEvent.click(editRows()[3]!);
+      vi.mocked(changeHiddenServicesAction).mockResolvedValueOnce({ ok: false });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "Couldn't save that, so nothing changed. Try again.",
+      );
+      // Still in the editor, the pick still made, and nothing stored.
+      expect(editRows()[3]!.getAttribute("aria-pressed")).toBe("false");
+      expect(tally()).toBe("7 showing · 1 hidden · not saved yet");
+      expect(server.hidden.size).toBe(0);
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByRole("group", { name: "Services" });
+      expect([...server.hidden]).toEqual(["name:s3"]);
+    });
+  });
+
+  it("the server's own words are shown when it refuses in words", async () => {
+    await withServer([], async () => {
+      await openPicker();
+      await openEditor();
+      fireEvent.click(editRows()[3]!);
+      vi.mocked(changeHiddenServicesAction).mockResolvedValueOnce({
+        ok: false,
+        message: "One of those services isn't on your menu any more. Pick again.",
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "One of those services isn't on your menu any more. Pick again.",
+      );
+    });
+  });
+
+  it("Hide all, then tick two back: everything but those two is hidden", async () => {
+    await withServer([], async (server) => {
+      await openPicker();
+      await openEditor();
+      fireEvent.click(screen.getByRole("button", { name: "Hide all 8" }));
+      expect(tally()).toBe("0 showing · 8 hidden · not saved yet");
+      fireEvent.click(editRows()[0]!);
+      fireEvent.click(editRows()[7]!);
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByRole("group", { name: "Services" });
+      expect([...server.hidden].sort()).toEqual(["name:s1", "name:s2", "name:s3", "name:s4", "name:s5", "name:s6"]);
+      await waitFor(() =>
+        expect(listRows().map((b) => b.getAttribute("aria-label"))).toEqual([
+          "Service 0 (from Acuity) · 20",
+          "House Call (from Acuity) · 13",
+        ]),
+      );
+    });
+  });
+
+  it("a search narrows the rows, and Hide these touches only what it found", async () => {
+    await withServer([], async () => {
+      await openPicker();
+      await openEditor();
+      fireEvent.change(screen.getByLabelText("Search services to hide or show"), { target: { value: "service 1" } });
+      expect(editRows()).toHaveLength(1);
+      // One match: nothing to do "all" of.
+      expect(screen.queryByRole("button", { name: /^Hide these/ })).toBeNull();
+      fireEvent.change(screen.getByLabelText("Search services to hide or show"), { target: { value: "service" } });
+      fireEvent.click(screen.getByRole("button", { name: "Hide these 7" }));
+      fireEvent.change(screen.getByLabelText("Search services to hide or show"), { target: { value: "" } });
+      // House Call was not in the search, so it is still showing.
+      expect(tally()).toBe("1 showing · 7 hidden · not saved yet");
+      expect(editRows()[7]!.getAttribute("aria-pressed")).toBe("true");
+      fireEvent.click(screen.getByRole("button", { name: "Show all 8" }));
+      expect(tally()).toBe("8 showing · 0 hidden");
+    });
+  });
+
+  it("🔴 with every service hidden the list says so, never 'No services yet.'", async () => {
+    await withServer(base.map((o) => o.key), async () => {
+      await openPicker();
+      expect(screen.getByText("Every service is hidden from this list. Tap Edit list to bring some back.")).toBeTruthy();
+      expect(screen.queryByText("No services yet.")).toBeNull();
+      expect(screen.getByRole("button", { name: "Edit list · 8 hidden" })).toBeTruthy();
+    });
+  });
+
+  it("🔴 a picked service that gets hidden still shows, still picked, and is still what the message is aimed at", async () => {
+    await withServer([], async () => {
+      await openPicker();
+      fireEvent.click(screen.getByRole("button", { name: "Service 0 (from Acuity) · 20" }));
+      await openEditor();
+      fireEvent.click(editRows()[0]!);
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByRole("group", { name: "Services" });
+      const row = await screen.findByRole("button", { name: "Service 0 (from Acuity) · 20" });
+      expect(row.getAttribute("aria-pressed")).toBe("true");
+      expect(within(row).getByText("Hidden from this list, still picked")).toBeTruthy();
+      await waitFor(() =>
+        expect(vi.mocked(previewBroadcastAction)).toHaveBeenLastCalledWith(
+          expect.objectContaining({ services: { keys: ["name:s0"], sinceDays: 365 } }),
+        ),
+      );
+      // Unpicked, it leaves the list like any other hidden service.
+      fireEvent.click(row);
+      expect(screen.queryByRole("button", { name: /^Service 0 / })).toBeNull();
+    });
+  });
+
+  it("a list that could not load in the editor says so and offers Try again, never an empty list", async () => {
+    await withServer([], async () => {
+      await openPicker();
+      vi.mocked(broadcastServiceOptionsAction).mockResolvedValueOnce({ ok: false });
+      fireEvent.click(screen.getByRole("button", { name: "Edit list" }));
+      expect(await screen.findByText(/Couldn.t load your services\./)).toBeTruthy();
+      expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await screen.findByRole("group", { name: "Services to show or hide" });
+      expect(editRows()).toHaveLength(8);
+    });
+  });
+
+  it("a short list can be edited too, with no search and no Hide all for a single row", async () => {
+    // The default two-service list of this file.
+    vi.mocked(changeHiddenServicesAction).mockClear();
+    render(<BroadcastCard rewardsEnabled />);
+    fireEvent.click(screen.getByRole("button", { name: "By service" }));
+    await screen.findByRole("button", { name: "Fade · 4" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit list" }));
+    await screen.findByRole("group", { name: "Services to show or hide" });
+    expect(screen.queryByLabelText("Search services to hide or show")).toBeNull();
+    expect(screen.getByRole("button", { name: "Fade · 4 · showing" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Braids (from Acuity) · 1 · showing" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(vi.mocked(changeHiddenServicesAction)).toHaveBeenCalledWith({ hide: ["name:braids"], show: [] }),
+    );
   });
 });
