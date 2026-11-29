@@ -378,7 +378,7 @@ export const HELP_ANSWERS: HelpAnswer[] = [
   {
     id: "check-in",
     q: "Can clients tell me they're on the way?",
-    a: "Yes. They tap \"on my way\" once before the cut and you see their live status right on the agenda — so you know who's en route, who's arrived, and who's running late before they walk in.",
+    a: "Yes. They tap \"on my way\" once before the cut and you see their live status right on the agenda — so you know who's en route, who's arrived, and who's running late before they walk in.\n\nRunning the walk-in tablet at the front? A booked client can also tap I have an appointment on it and type their first name and the last 4 digits of their phone. Their booking shows as arrived and the person on that chair gets a notification. There's no text code, so it works even with texting off.",
     keywords: ["check in", "on my way", "eta", "running late", "arrived", "en route", "status"],
     category: "booking",
     action: { label: "Open agenda", featureId: "online-booking" },

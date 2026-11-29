@@ -80,6 +80,55 @@ function findFit(
   return null;
 }
 
+/** A chair needs at least this much open time left to count as open today. */
+const OPEN_TODAY_MIN_MS = 10 * MS_PER_MIN;
+
+/**
+ * Which of these chairs still have open time between `now` and the end of the
+ * shop's day - read from computeFreeRanges, the same calendar the estimate
+ * above and the public slot grid read. A barber who is off today, on time
+ * off, or booked solid until close is not in the answer.
+ *
+ * Two readers: the kiosk's "Anyone in particular?" list (a walk-in must not
+ * be offered a barber who is not in today) and the heads-up for a walk-in who
+ * asked for whoever is next (it goes to the barbers who could take them).
+ */
+export async function chairsOpenToday(opts: {
+  shopId: string;
+  timezone: string;
+  staffIds: string[];
+  now: Date;
+}): Promise<Set<string>> {
+  const open = new Set<string>();
+  const dayEnd = shopLocalDayWindow(opts.now, opts.timezone).end;
+  for (const staffId of opts.staffIds) {
+    const ctx = await computeFreeRanges({
+      shopId: opts.shopId,
+      staffId,
+      serviceId: null,
+      fromDate: opts.now,
+      toDate: dayEnd,
+      now: opts.now,
+      ignoreLeadTime: true,
+    });
+    if (!ctx) continue;
+    // 🔴 Clipped to [now, end of day] by hand: the free ranges come back for
+    // a day either side of the window (timezone slack), so unclipped, this
+    // morning's hours made a barber who had already gone home "open", and
+    // yesterday's hours did the same for one who is off today.
+    const from = Math.max(ctx.lowerBound, opts.now.getTime());
+    const until = Math.min(ctx.rangeEnd, dayEnd.getTime());
+    if (
+      ctx.free.some(
+        (r) => Math.min(r.end, until) - Math.max(r.start, from) >= OPEN_TODAY_MIN_MS,
+      )
+    ) {
+      open.add(staffId);
+    }
+  }
+  return open;
+}
+
 export async function estimateQueue(opts: {
   shopId: string;
   now: Date;
