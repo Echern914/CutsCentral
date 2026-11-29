@@ -76,6 +76,53 @@ export async function alertRecipients(params: {
 }
 
 /**
+ * An event that is on NO ONE'S chair yet: a walk-in who asked for whoever is
+ * next. It is for the owner, as it always was, plus everyone working one of
+ * the chairs that could take it - one copy each, however many of those chairs
+ * one person works, and a phone two of them share is texted once.
+ *
+ * The owner is not behind the "other chairs" switch here: that switch is about
+ * news on somebody else's chair, and this is on nobody's.
+ *
+ * Never throws, like sendToChair.
+ */
+export async function sendToOpenChairs(params: {
+  shopId: string;
+  ownerId: string;
+  /** `Staff.userId` of each chair that could take it; null/absent = no login. */
+  chairUserIds: (string | null | undefined)[];
+  kind: BarberAlertKind;
+  message: BarberMessage | ((to: AlertRecipient) => BarberMessage);
+}): Promise<BarberSendResult[]> {
+  const results: BarberSendResult[] = [];
+  try {
+    const userIds = new Set<string>([params.ownerId]);
+    for (const id of params.chairUserIds) if (id) userIds.add(id);
+    const textedNumbers = new Set<string>();
+    for (const userId of userIds) {
+      const to: AlertRecipient = {
+        userId,
+        prefs: await resolveNotifyPrefs(params.shopId, userId),
+        isOwner: userId === params.ownerId,
+      };
+      results.push(
+        await sendToBarber({
+          shopId: params.shopId,
+          userId,
+          kind: params.kind,
+          prefs: to.prefs,
+          textedNumbers,
+          message: typeof params.message === "function" ? params.message(to) : params.message,
+        }),
+      );
+    }
+  } catch (err) {
+    logger.error({ err, shopId: params.shopId, kind: params.kind }, "sendToOpenChairs failed");
+  }
+  return results;
+}
+
+/**
  * Send one event about a chair to everyone it is for (alertRecipients), each
  * through sendToBarber - so each person's own kind and channel switches apply
  * to their own copy, and a phone two of them share is texted once.

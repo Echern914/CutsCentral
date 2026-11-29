@@ -5,6 +5,8 @@ import { prisma } from "@chairback/db";
 import { apiEnv } from "@chairback/config";
 import { logger } from "../logger.js";
 import {
+  kioskFindHourLimiter,
+  kioskFindLimiter,
   kioskReadLimiter,
   kioskSmsLimiter,
   kioskWriteLimiter,
@@ -39,7 +41,10 @@ import {
   WalkInStaffError,
 } from "../engines/walkInQueue.js";
 import { resolveWaitlistClient } from "../engines/waitlistClientLink.js";
+import { chairsOpenToday } from "../engines/walkInEstimate.js";
+import { checkInAppointmentAtKiosk } from "../engines/kioskAppointmentCheckIn.js";
 import { notifyBarberWalkInJoined } from "../services/walkInNotify.js";
+import { sendPushToUser } from "../messaging/push.js";
 import { PUBLIC_SERVICE } from "../engines/serviceVisibility.js";
 import {
   deskBusinesses,
@@ -47,6 +52,7 @@ import {
   deskTarget,
   deskWaits,
   isFrontDesk,
+  takingLinks,
 } from "../services/teamWalkIns.js";
 
 /**
@@ -69,6 +75,13 @@ import {
  * returns the byte-identical success a fresh one gets (the existing entry's
  * link is rotated and re-texted instead). Invalid kiosk credentials and
  * disabled shops collapse into the same 404.
+ *
+ * THE ONE DELIBERATE EXCEPTION is /kiosk/appointment/check-in, for a client
+ * who BOOKED AHEAD: a first name plus the last four digits of their phone
+ * finds their own booking for today and marks it arrived, with no texted
+ * code. It answers with their barber's name and the time, or with one uniform
+ * miss - see engines/kioskAppointmentCheckIn.ts for what it may and may not
+ * say, and the per-shop limiters that bound guessing.
  */
 export const walkInPublicRouter: Router = Router();
 
@@ -169,6 +182,19 @@ walkInPublicRouter.post("/kiosk/resolve", kioskReadLimiter, async (req, res) => 
     }),
   ]);
 
+  // "Anyone in particular?" offers the barbers who are IN today with time
+  // left - not everyone on the payroll. Asking for someone who is off put a
+  // walk-in in a line nobody was going to call. When that leaves no one (a
+  // shop that never set hours, or a day everyone is off) the full list stays:
+  // the kiosk is degraded there, not broken, the same call the estimate makes.
+  const openToday = await chairsOpenToday({
+    shopId: shop.id,
+    timezone: shop.timezone,
+    staffIds: staff.map((s) => s.id),
+    now: new Date(),
+  });
+  const offered = openToday.size > 0 ? staff.filter((s) => openToday.has(s.id)) : staff;
+
   res.json({
     shop: {
       name: shop.name,
@@ -196,6 +222,20 @@ walkInPublicRouter.post("/kiosk/resolve", kioskReadLimiter, async (req, res) => 
     // At a front desk: someone - the shop's own chairs or a member - can
     // take a walk-in now.
     setupComplete: desk ? desk.length > 0 : services.length > 0 && staff.length > 0,
+    /**
+     * Can a walk-in check THEMSELVES in here? Self check-in hangs on a texted
+     * code, so while texting is off the answer is no - and the tablet has to
+     * know that on its FIRST screen. It used to find out only after someone
+     * had typed their whole number, from the challenge's refusal.
+     */
+    textCheckIn: smsEnabled(),
+    /**
+     * This API can check a booked client in by first name + last four digits
+     * (/kiosk/appointment/check-in). A flag rather than an assumption: the web
+     * app and the API deploy separately, and a tablet must not show a button
+     * whose endpoint is not there yet.
+     */
+    appointmentCheckIn: true,
     desk: desk ? { businesses: desk } : null,
     // Display-only: the server re-snapshots duration/price at check-in.
     services: services.map((s) => ({
@@ -206,7 +246,7 @@ walkInPublicRouter.post("/kiosk/resolve", kioskReadLimiter, async (req, res) => 
       price: s.price === null ? null : Number(s.price),
       color: s.color,
     })),
-    staff,
+    staff: offered,
     offerings,
     consent: {
       text: WALK_IN_SMS_CONSENT_TEXT,
@@ -545,6 +585,102 @@ walkInPublicRouter.post("/kiosk/check-in", kioskWriteLimiter, async (req, res) =
     throw err;
   }
 });
+
+// ---------------------------------------------------------------------------
+// "I have an appointment"
+// ---------------------------------------------------------------------------
+
+const appointmentCheckInSchema = z
+  .object({
+    token: z.string().min(1).max(512),
+    firstName: z.string().trim().min(1).max(80),
+    last4: z.string().regex(/^\d{4}$/),
+  })
+  .strict();
+
+/**
+ * A client who booked ahead tells the shop they have arrived: first name +
+ * the last four digits of their phone. One match = their booking is marked
+ * arrived (the calendar shows it) and the tablet learns who they are with and
+ * when. Anything else is the same {found:false}.
+ *
+ * Deliberately NOT behind `walkInAcceptingNow` or texting: a shop that has
+ * paused its walk-in line, or has texting off, still has booked clients
+ * walking through the door.
+ *
+ * At a team front desk the search covers the desk's own bookings and those of
+ * the members who put themselves at the desk (TeamLink.takeTeamWalkIns - the
+ * member's own switch). The answer goes to the client standing there and the
+ * heads-up to the member's own chair; the desk's owner is told nothing.
+ */
+walkInPublicRouter.post(
+  "/kiosk/appointment/check-in",
+  kioskReadLimiter,
+  kioskFindLimiter,
+  kioskFindHourLimiter,
+  async (req, res) => {
+    const parsed = appointmentCheckInSchema.safeParse(req.body);
+    if (!parsed.success) return notFound(res);
+    const desk = await shopForKioskToken(parsed.data.token);
+    if (!desk) return notFound(res);
+
+    const memberIds = (await takingLinks(desk.id)).map((l) => l.memberShopId);
+    const members =
+      memberIds.length > 0
+        ? await prisma.shop.findMany({
+            where: { id: { in: memberIds } },
+            select: { id: true, timezone: true, ownerId: true },
+          })
+        : [];
+
+    const now = new Date();
+    const arrival = await checkInAppointmentAtKiosk({
+      shops: [{ id: desk.id, timezone: desk.timezone, ownerId: desk.ownerId }, ...members],
+      firstName: parsed.data.firstName,
+      last4: parsed.data.last4,
+      now,
+    });
+    if (!arrival) {
+      res.json({ ok: true, found: false });
+      return;
+    }
+
+    // The person on that chair (else the owner) hears that their client is in
+    // - the same reader and the same push-only channel as "On my way", and the
+    // same collapse tag, so "is here" REPLACES "is on the way" on their phone.
+    // Fire-and-forget: a missed buzz never costs the check-in, and the
+    // calendar shows the arrival either way.
+    const time = (at: Date) =>
+      new Intl.DateTimeFormat("en-US", {
+        hour: "numeric",
+        minute: "2-digit",
+        timeZone: arrival.timezone,
+      }).format(at);
+    for (const a of arrival.fresh) {
+      void sendPushToUser({
+        userId: a.staffUserId ?? arrival.ownerId,
+        shopId: arrival.shopId,
+        payload: {
+          title: `${arrival.firstName} is here`,
+          body: `Checked in at the front desk for their ${time(a.startsAt)}.`,
+          url: `${apiEnv().APP_BASE_URL}/dashboard/booking`,
+          tag: `checkin-${a.appointmentId}`,
+        },
+      }).catch((err) =>
+        logger.error({ err, appointmentId: a.appointmentId }, "kiosk arrival push failed"),
+      );
+    }
+
+    res.json({
+      ok: true,
+      found: true,
+      with: arrival.staffName,
+      startsAt: arrival.startsAt.toISOString(),
+      timezone: arrival.timezone,
+      more: arrival.more,
+    });
+  },
+);
 
 // ---------------------------------------------------------------------------
 // My Place in Line

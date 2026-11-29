@@ -82,8 +82,10 @@ export function WalkInSettingsCard({
       <div>
         <h3 className="font-display text-base text-offwhite">Walk-In Mode</h3>
         <p className="mt-0.5 text-xs text-muted">
-          Customers check themselves in on a shop tablet, get a private
-          tracking text, and land on the Walk-ins tab as a live line.
+          A shop tablet that checks people in. Booked clients tap I have an
+          appointment and type their first name and the last 4 digits of
+          their phone. Walk-ins get a private tracking text and land on the
+          Walk-ins tab as a live line.
         </p>
       </div>
 
@@ -112,7 +114,7 @@ export function WalkInSettingsCard({
             <p className="text-sm text-muted">
               {accepting
                 ? "Accepting walk-ins right now."
-                : "Paused — the kiosk shows a friendly closed screen."}
+                : "Paused — the tablet sends walk-ins to the front desk. Booked clients can still check in."}
             </p>
             <button
               disabled={pending}

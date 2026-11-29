@@ -1,6 +1,6 @@
 import rateLimit, { type RateLimitRequestHandler } from "express-rate-limit";
 import type { Request, Response } from "express";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { apiEnv, SESSION_COOKIE_NAME } from "@chairback/config";
 import { credentialKey } from "../mcp/bearer.js";
 import { PgRateStore } from "./pgRateStore.js";
@@ -239,6 +239,45 @@ export const kioskWriteLimiter = make({
   windowMs: 60 * 1000,
   limit: 10,
   keyGenerator: publicIpKey,
+});
+
+/**
+ * The bucket for "I have an appointment" at the kiosk: ONE PER SHOP, keyed by
+ * a hash of the kiosk credential in the body - never by IP.
+ *
+ * That check-in matches a first name plus the last four digits of a phone,
+ * which is guessable in a way a texted code is not, so the number of tries a
+ * shop's tablet link gets has to be bounded whatever address they come from.
+ * A per-IP bucket would do the opposite of what is needed on both counts: all
+ * kiosk traffic arrives from the web app's servers, so one busy shop could
+ * spend every other shop's allowance, while someone holding a leaked tablet
+ * link could rotate addresses for a fresh allowance each time.
+ *
+ * The credential is hashed before it becomes a key: the limiter store is a
+ * database table, and the kiosk token is hash-only everywhere else at rest.
+ * A request with no usable credential falls back to the IP bucket (it is
+ * about to be refused with the generic 404 anyway).
+ */
+export function kioskShopKey(req: Request): string {
+  const token = (req.body as { token?: unknown } | undefined)?.token;
+  if (typeof token !== "string" || token.length < 20 || token.length > 512) {
+    return `ip:${publicIpKey(req)}`;
+  }
+  return `k:${createHash("sha256").update(token, "utf8").digest("hex").slice(0, 40)}`;
+}
+/** A real front desk checks in a handful of people a minute at its busiest. */
+export const kioskFindLimiter = make({
+  name: "kioskFind",
+  windowMs: 60 * 1000,
+  limit: 12,
+  keyGenerator: kioskShopKey,
+});
+/** The slow belt: what a whole busy hour needs, far short of 10,000 guesses. */
+export const kioskFindHourLimiter = make({
+  name: "kioskFindHour",
+  windowMs: 60 * 60 * 1000,
+  limit: 120,
+  keyGenerator: kioskShopKey,
 });
 
 /** Acuity OAuth callback: blunt code-exchange replay. Per IP. */

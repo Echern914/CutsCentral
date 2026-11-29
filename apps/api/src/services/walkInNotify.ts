@@ -8,7 +8,8 @@ import {
   buildWalkInReadyBody,
   buildWalkInRemovedBody,
 } from "../messaging/templates.js";
-import { sendToChair } from "./chairAlerts.js";
+import { sendToChair, sendToOpenChairs } from "./chairAlerts.js";
+import { chairsOpenToday } from "../engines/walkInEstimate.js";
 import { ACTIVE_STATUSES, QUEUE_ORDER } from "../engines/walkInLifecycle.js";
 import {
   recordWalkInEventBestEffort,
@@ -288,12 +289,17 @@ export async function notifyWalkInRemoved(
  * The barber-side heads-up for a fresh KIOSK check-in, riding the EXISTING
  * `newBooking` switch (a walk-in joining IS a new-booking-shaped event; a
  * barber who silenced booking alerts has answered this question too - no new
- * pref column, no settings churn). Recipient: the requested chair's seat,
- * else the owner - the recipientForAppointment convention.
+ * pref column, no settings churn).
+ *
+ * WHO HEARS: a walk-in who asked for a barber is news about that chair - its
+ * barber, plus the owner under the owner's "other chairs" switch. One who
+ * asked for whoever is next is on nobody's chair yet: the owner, plus every
+ * barber with a login who is in today with time left.
  */
 export async function notifyBarberWalkInJoined(
   shopId: string,
   entryId: string,
+  now: Date = new Date(),
 ): Promise<void> {
   try {
     const entry = await prisma.walkInEntry.findFirst({
@@ -308,25 +314,52 @@ export async function notifyBarberWalkInJoined(
     if (!entry) return;
     const shop = await prisma.shop.findUnique({
       where: { id: shopId },
-      select: { ownerId: true },
+      select: { ownerId: true, timezone: true },
     });
     if (!shop) return;
     const initial = entry.lastName?.trim()?.[0];
     const who = initial ? `${entry.firstName} ${initial.toUpperCase()}.` : entry.firstName;
-    await sendToChair({
-      shopId,
-      ownerId: shop.ownerId,
-      chairUserId: entry.preferredStaff?.userId,
-      audience: "chairAndOwner",
-      kind: "newBooking",
-      message: {
-        title: `Walk-in: ${who}`,
-        body: `${who} just checked in${
-          entry.preferredStaff ? ` asking for ${entry.preferredStaff.name}` : ""
-        } - ${entry.services.map((s) => s.nameAtJoin).join(" + ")}.`,
-        url: `${apiEnv().APP_BASE_URL}/dashboard/booking?tab=Walk-ins`,
-      },
-    });
+    const message = {
+      title: `Walk-in: ${who}`,
+      body: `${who} just checked in${
+        entry.preferredStaff ? ` asking for ${entry.preferredStaff.name}` : ""
+      } - ${entry.services.map((s) => s.nameAtJoin).join(" + ")}.`,
+      url: `${apiEnv().APP_BASE_URL}/dashboard/booking?tab=Walk-ins`,
+    };
+    if (entry.preferredStaff) {
+      await sendToChair({
+        shopId,
+        ownerId: shop.ownerId,
+        chairUserId: entry.preferredStaff.userId,
+        audience: "chairAndOwner",
+        kind: "newBooking",
+        message,
+      });
+    } else {
+      // "Next available" used to reach the owner alone, so in a shop of
+      // several barbers the people who could actually take the walk-in never
+      // heard about them. It now goes to the owner AND every barber with a
+      // login who is in today with time left (chairsOpenToday - the same
+      // calendar the wait estimate reads). A barber who is off is not buzzed
+      // on their day off.
+      const chairs = await prisma.staff.findMany({
+        where: { shopId, active: true, userId: { not: null } },
+        select: { id: true, userId: true },
+      });
+      const open = await chairsOpenToday({
+        shopId,
+        timezone: shop.timezone,
+        staffIds: chairs.map((c) => c.id),
+        now,
+      });
+      await sendToOpenChairs({
+        shopId,
+        ownerId: shop.ownerId,
+        chairUserIds: chairs.filter((c) => open.has(c.id)).map((c) => c.userId),
+        kind: "newBooking",
+        message,
+      });
+    }
     await recordWalkInEventBestEffort({
       shopId,
       entryId,

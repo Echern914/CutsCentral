@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSignalNativeReady } from "@/lib/nativeReady";
 import {
+  kioskAppointmentCheckInAction,
   kioskChallengeAction,
   kioskCheckInAction,
   kioskDeskWaitsAction,
@@ -33,6 +34,14 @@ import {
  * walk-ins) adds one step after the name: "Who are you here for?" - each
  * business with its wait, or "Next available". Everything after it is that
  * business's own menu and line; the server re-checks the pick at check-in.
+ *
+ * TWO KINDS OF PEOPLE WALK UP TO IT. Someone who BOOKED AHEAD only needs to
+ * say they are here: first name + the last four digits of their phone finds
+ * their own booking and marks it arrived, with no texted code - so it works
+ * while texting is off, and while the walk-in line is paused. Someone WALKING
+ * IN joins the line, which does need a texted code; when that cannot happen
+ * (texting off, line paused, shop not set up) the first screen says so,
+ * instead of letting them type a whole number to find out.
  */
 
 type Step =
@@ -41,6 +50,8 @@ type Step =
   | "closed"
   | "not_ready"
   | "welcome"
+  | "appt"
+  | "appt_done"
   | "phone"
   | "code"
   | "identity"
@@ -56,6 +67,61 @@ const IDLE_MS = 90_000;
 /** The success screen lingers this long, then resets for the next customer. */
 const DONE_MS = 12_000;
 const MAX_SERVICES = 3;
+
+/** The screens a tablet rests on between customers. */
+const HOME_STEPS: readonly Step[] = ["welcome", "closed", "not_ready"];
+/** The walk-in flow: every one of these hangs on a texted code. */
+const WALK_IN_STEPS: readonly Step[] = [
+  "phone",
+  "code",
+  "identity",
+  "who",
+  "services",
+  "barber",
+  "review",
+];
+
+/** Why a walk-in can't check themselves in here right now; "open" = they can. */
+type WalkInState = "open" | "paused" | "no_text" | "not_ready";
+
+export function walkInStateOf(data: KioskShopData): WalkInState {
+  if (!data.setupComplete) return "not_ready";
+  if (!data.acceptingNow) return "paused";
+  // Absent = an older API that doesn't say: assume texting works, as before.
+  if (data.textCheckIn === false) return "no_text";
+  return "open";
+}
+
+/**
+ * The name the success screen greets them by. It is the name THEY typed (the
+ * server never sends one back), so a name typed all in lower case or all in
+ * capitals is given its capital letters. A name typed with its own mix of
+ * cases ("DeShawn") is left exactly as typed.
+ */
+export function tidyFirstName(typed: string): string {
+  const name = typed.trim().replace(/\s+/g, " ");
+  if (name === "") return "";
+  const mixed = name !== name.toLowerCase() && name !== name.toUpperCase();
+  if (mixed) return name;
+  return name
+    .toLowerCase()
+    .replace(/(^|[\s'-])(\p{L})/gu, (_m, lead: string, letter: string) => lead + letter.toUpperCase());
+}
+
+function clockTime(iso: string | undefined, timezone: string | undefined): string | null {
+  if (!iso) return null;
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return null;
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: timezone,
+    }).format(at);
+  } catch {
+    return null;
+  }
+}
 
 /** Kiosk-scale controls: comfortably past the 44px floor, 16px+ text. */
 const BTN =
@@ -107,8 +173,20 @@ export function KioskClient() {
   // Team front desk: who they picked, and each business's wait as last read.
   const [businessId, setBusinessId] = useState<string | null>(null);
   const [waits, setWaits] = useState<Map<string, number | null> | null>(null);
+  // "I have an appointment": the four digits typed, and what the server said.
+  const [last4, setLast4] = useState("");
+  const [arrival, setArrival] = useState<{
+    barber: string;
+    time: string | null;
+    more: number;
+  } | null>(null);
+  // A ref, not `pending`: two taps inside one frame both read the same state.
+  const findingRef = useRef(false);
 
   const reset = useCallback(() => {
+    setLast4("");
+    setArrival(null);
+    findingRef.current = false;
     setPhone("");
     setCode("");
     setProof(null);
@@ -138,25 +216,40 @@ export function KioskClient() {
     setKioskToken(m[1]!);
   }, []);
 
-  const load = useCallback(async () => {
-    if (!kioskToken) return;
-    const res = await kioskResolveAction(kioskToken);
-    if (!res.ok || !res.data) {
-      setStep((s) => (s === "loading" ? "bad_link" : "offline"));
-      return;
-    }
-    setData(res.data);
-    setStep((s) => {
-      // Checked BEFORE "paused": a shop with nothing to book was never open in
-      // the first place, and `walkInAcceptingNow` defaults to true, so an
-      // unfinished shop would otherwise read as deliberately closed.
-      if (!res.data!.setupComplete) return "not_ready";
-      if (!res.data!.acceptingNow) return "closed";
-      // A reopened - or newly finished - shop recovers on the next load; mid-flow
-      // steps are preserved.
-      return s === "loading" || s === "closed" || s === "not_ready" ? "welcome" : s;
-    });
-  }, [kioskToken]);
+  /**
+   * Read the shop. `quiet` is the refresh a tap on the first screen fires in
+   * the background (a tablet stays open for days; who is in today, and whether
+   * walk-ins are paused, must be this morning's answer): if that one fails,
+   * the customer who just tapped is left where they are.
+   */
+  const load = useCallback(
+    async (opts: { quiet?: boolean } = {}) => {
+      if (!kioskToken) return;
+      const res = await kioskResolveAction(kioskToken);
+      if (!res.ok || !res.data) {
+        if (!opts.quiet) setStep((s) => (s === "loading" ? "bad_link" : "offline"));
+        return;
+      }
+      const next = res.data;
+      setData(next);
+      setStep((s) => {
+        // A booked client is checked in whatever the walk-in line is doing.
+        if (s === "appt" || s === "appt_done") return s;
+        // Checked BEFORE "paused": a shop with nothing to book was never open in
+        // the first place, and `walkInAcceptingNow` defaults to true, so an
+        // unfinished shop would otherwise read as deliberately closed.
+        if (!next.setupComplete) return "not_ready";
+        if (!next.acceptingNow) return "closed";
+        // Texting went off while they were on their way through: the first
+        // screen says so, rather than the code step failing.
+        if (next.textCheckIn === false && WALK_IN_STEPS.includes(s)) return "welcome";
+        // A reopened - or newly finished - shop recovers on the next load; mid-flow
+        // steps are preserved.
+        return s === "loading" || s === "closed" || s === "not_ready" ? "welcome" : s;
+      });
+    },
+    [kioskToken],
+  );
 
   useEffect(() => {
     void load();
@@ -171,7 +264,7 @@ export function KioskClient() {
     }, IDLE_MS);
   }, [reset]);
   useEffect(() => {
-    const midFlow = !["loading", "bad_link", "closed", "welcome"].includes(step);
+    const midFlow = !["loading", "bad_link", "closed", "welcome", "not_ready"].includes(step);
     if (!midFlow) {
       if (idleTimer.current) clearTimeout(idleTimer.current);
       return;
@@ -189,12 +282,15 @@ export function KioskClient() {
 
   // Success lingers briefly, then wipes for the next customer.
   useEffect(() => {
-    if (step !== "done") return;
+    if (step !== "done" && step !== "appt_done") return;
     const t = setTimeout(() => reset(), DONE_MS);
     return () => clearTimeout(t);
   }, [step, reset]);
 
   const accent = data?.shop.accentColor ?? undefined;
+  /** This API can check a booked client in; an older one cannot, so no button. */
+  const apptOn = data?.appointmentCheckIn === true;
+  const walkIn: WalkInState = data ? walkInStateOf(data) : "open";
 
   const desk = data?.desk ?? null;
   const business = desk?.businesses.find((b) => b.id === businessId) ?? null;
@@ -257,9 +353,11 @@ export function KioskClient() {
       return;
     }
     // Walk-ins paused (texting off, or the shop stopped taking them): say so,
-    // not "couldn't reach the shop's system".
+    // not "couldn't reach the shop's system". The quiet reload fetches WHY, so
+    // the first screen stops offering what was just refused.
     if (res.error === "not_accepting") {
       setStep("closed");
+      void load({ quiet: true });
       return;
     }
     if (!res.ok) {
@@ -268,7 +366,43 @@ export function KioskClient() {
     }
     setCode("");
     setStep("code");
-  }, [kioskToken, phone, pending]);
+  }, [kioskToken, phone, pending, load]);
+
+  /** "I have an appointment": one question to the server, one of two answers. */
+  const findAppointment = useCallback(async () => {
+    if (!kioskToken || findingRef.current) return;
+    findingRef.current = true;
+    setPending(true);
+    setFlash(null);
+    const res = await kioskAppointmentCheckInAction({
+      token: kioskToken,
+      firstName: firstName.trim(),
+      last4,
+    });
+    findingRef.current = false;
+    setPending(false);
+    if (res.status === 429) {
+      setFlash("Too many tries just now - please see the front desk.");
+      return;
+    }
+    if (!res.ok || !res.data) {
+      setStep("offline");
+      return;
+    }
+    if (!res.data.found || !res.data.with) {
+      // One line for every miss - the server never says which half was wrong.
+      setFlash(
+        "We couldn't find a booking for today with that name and number. Check both and try again, or see the front desk.",
+      );
+      return;
+    }
+    setArrival({
+      barber: res.data.with,
+      time: clockTime(res.data.startsAt, res.data.timezone),
+      more: res.data.more ?? 0,
+    });
+    setStep("appt_done");
+  }, [kioskToken, firstName, last4]);
 
   const verifyCode = useCallback(async () => {
     if (!kioskToken || pending) return;
@@ -424,6 +558,155 @@ export function KioskClient() {
         </p>
         <button type="button" className={PRIMARY} style={accent ? { backgroundColor: accent } : undefined} onClick={() => void load().then(() => reset())}>
           Try again
+        </button>
+      </>,
+    );
+  }
+  if (apptOn && HOME_STEPS.includes(step)) {
+    // The screen the tablet rests on. Booked clients are always served; what a
+    // walk-in can do is said here, up front, whichever way it stands.
+    const start = (to: Step) => {
+      reset();
+      setStep(to);
+      void load({ quiet: true });
+    };
+    const missing =
+      data && data.services.length === 0 && data.staff.length === 0
+        ? "no services or barbers"
+        : data && data.services.length === 0
+          ? "no services"
+          : "no barbers";
+    return shell(
+      <>
+        <h1 className="text-center text-3xl font-bold">Welcome in.</h1>
+        <p className="text-center text-lg text-muted">Let us know you&apos;re here.</p>
+        <button
+          type="button"
+          className={PRIMARY}
+          style={accent ? { backgroundColor: accent } : undefined}
+          data-qa="kiosk-appointment"
+          onClick={() => start("appt")}
+        >
+          I have an appointment
+        </button>
+        {walkIn === "open" ? (
+          <>
+            <button
+              type="button"
+              className={GHOST}
+              data-qa="kiosk-walk-in"
+              onClick={() => start("phone")}
+            >
+              I&apos;m walking in
+            </button>
+            <p className="text-center text-sm text-muted">
+              Walking in? We&apos;ll text you your place in line - no app needed.
+            </p>
+          </>
+        ) : (
+          // A note, not a box: a bordered card under a button reads as a second
+          // button, and people tap it.
+          <div className="border-t border-subtle pt-5 text-center" data-qa="kiosk-walk-in-note">
+            <p className="text-lg">
+              {walkIn === "paused"
+                ? "Walk-ins are paused right now - please check with the front desk."
+                : walkIn === "no_text"
+                  ? "Walking in without a booking? Please see the front desk to join the line."
+                  : desk
+                    ? "No one is taking walk-ins here right now - please check with the front desk."
+                    : "Walk-ins aren't set up here yet - please check with the front desk."}
+            </p>
+            {walkIn === "not_ready" ? (
+              <p className="mt-2 text-sm text-muted">
+                {desk
+                  ? "Staff: each barber turns on front-desk walk-ins on their Teams page, with their own walk-in line switched on and at least one service."
+                  : `Staff: walk-in check-in needs at least one active service and one active barber. This shop has ${missing} set up yet.`}
+              </p>
+            ) : null}
+          </div>
+        )}
+      </>,
+    );
+  }
+  if (step === "appt") {
+    const ready = firstName.trim().length > 0 && last4.length === 4;
+    return shell(
+      <>
+        <h2 className="text-center text-2xl font-semibold">Find your appointment</h2>
+        <p className="text-center text-muted">
+          Your first name, and the last 4 digits of the phone number you booked with.
+        </p>
+        <input
+          className={`${INPUT} text-left`}
+          type="text"
+          autoComplete="off"
+          autoCapitalize="words"
+          aria-label="First name"
+          placeholder="First name"
+          maxLength={80}
+          value={firstName}
+          onChange={(e) => setFirstName(e.target.value)}
+        />
+        <input
+          className={`${INPUT} tracking-[0.5em]`}
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          aria-label="Last 4 digits of your phone number"
+          placeholder="••••"
+          maxLength={4}
+          value={last4}
+          onChange={(e) => setLast4(e.target.value.replace(/\D/g, "").slice(0, 4))}
+        />
+        <button
+          type="button"
+          className={PRIMARY}
+          style={accent ? { backgroundColor: accent } : undefined}
+          disabled={!ready || pending}
+          onClick={() => void findAppointment()}
+        >
+          {pending ? "Looking…" : "Check me in"}
+        </button>
+        <button type="button" className={GHOST} onClick={reset}>
+          Start over
+        </button>
+      </>,
+    );
+  }
+  if (step === "appt_done") {
+    const name = tidyFirstName(firstName);
+    return shell(
+      <>
+        <h2 className="text-center text-3xl font-bold">
+          You&apos;re checked in{name ? `, ${name}` : ""}.
+        </h2>
+        <p className="text-center text-xl" data-qa="kiosk-arrival">
+          With <strong>{arrival?.barber}</strong>
+          {arrival?.time ? (
+            <>
+              {" "}
+              at <strong>{arrival.time}</strong>
+            </>
+          ) : null}
+          .
+        </p>
+        {arrival && arrival.more > 0 ? (
+          <p className="text-center text-muted">
+            {arrival.more === 1
+              ? "Your other booking today is checked in too."
+              : `Your other ${arrival.more} bookings today are checked in too.`}
+          </p>
+        ) : null}
+        <p className="text-center text-lg text-muted">
+          Have a seat. This screen resets in a few seconds.
+        </p>
+        <button
+          type="button"
+          className={PRIMARY}
+          style={accent ? { backgroundColor: accent } : undefined}
+          onClick={reset}
+        >
+          Done
         </button>
       </>,
     );

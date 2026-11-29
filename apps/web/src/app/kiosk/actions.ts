@@ -51,6 +51,16 @@ export interface KioskShopData extends KioskMenu {
    * (or absent, from an older API) = an ordinary single-shop kiosk.
    */
   desk?: { businesses: KioskDeskBusiness[] } | null;
+  /**
+   * Can a walk-in check themselves in? It needs a texted code, so `false`
+   * while texting is off. Absent (an older API) = assume yes, as before.
+   */
+  textCheckIn?: boolean;
+  /**
+   * The API can check a booked client in by first name + last four digits.
+   * Absent (an older API) = do not offer it.
+   */
+  appointmentCheckIn?: boolean;
   consent: { text: string; version: string };
 }
 
@@ -104,6 +114,27 @@ export async function kioskVerifyAction(input: {
     known?: boolean;
     firstName?: string | null;
   }>("POST", "/api/walk-in/kiosk/verify", input);
+}
+
+/**
+ * "I have an appointment": first name + the last four digits of the phone the
+ * client booked with. `found: false` is the one answer for every miss.
+ */
+export async function kioskAppointmentCheckInAction(input: {
+  token: string;
+  firstName: string;
+  last4: string;
+}) {
+  return apiPublicSend<{
+    ok: true;
+    found: boolean;
+    /** Who they are booked with. */
+    with?: string;
+    startsAt?: string;
+    timezone?: string;
+    /** Further bookings of theirs today, checked in with it. */
+    more?: number;
+  }>("POST", "/api/walk-in/kiosk/appointment/check-in", input);
 }
 
 export async function kioskCheckInAction(input: {

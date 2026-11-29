@@ -36,6 +36,16 @@ export interface WhatsNewEntry {
 /** Newest first. New entries go at the TOP. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-11-28-tablet-appointment-check-in",
+    date: "2026-11-28",
+    kind: "feature",
+    title: "Booked clients can check in on your shop tablet",
+    body:
+      "Your walk-in tablet now has I have an appointment: a client types their first name and the last 4 digits " +
+      "of their phone, and the booking shows as arrived. No text code, so it works with texting off. " +
+      "Walk-ins asking for whoever is next now alert every barber working today.",
+  },
+  {
     id: "2026-11-28-own-domain-links",
     date: "2026-11-28",
     kind: "feature",
