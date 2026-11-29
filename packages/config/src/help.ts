@@ -2195,12 +2195,37 @@ When the trial ends your shop stops taking bookings until you pick a plan, start
   {
     id: "message-by-service",
     q: "How do I message only the clients who had a certain service?",
-    a: "Clients → Message. Under Who gets it, tap By service, choose how far back — Any time, Last 90 days or Last 12 months (the default) — and pick the services under Who had. A long list shows the first few: search it, or tap Show all.\n\nA client counts if they finished one of those services in that time, or are booked in for one. No-shows, cancellations, requests still waiting on you, and visits nobody marked done don't count. Pick several services and any of them counts; pick a tier too and they have to match both.\n\nServices from Acuity show up too, marked “From Acuity”, and match on the exact name. Square visits carry no service name, so they can't be picked this way.\n\nBefore you send, the count shows how many will get it and why the rest won't.",
+    a: "Clients → Message. Under Who gets it, tap By service, choose how far back — Any time, Last 90 days or Last 12 months (the default) — and pick the services under Who had. A long list shows the first few: search it, or tap Show all. Edit list hides the ones you never message about.\n\nA client counts if they finished one of those services in that time, or are booked in for one. No-shows, cancellations, requests still waiting on you, and visits nobody marked done don't count. Pick several services and any of them counts; pick a tier too and they have to match both.\n\nServices from Acuity show up too, marked “From Acuity”, and match on the exact name. Square visits carry no service name, so they can't be picked this way.\n\nBefore you send, the count shows how many will get it and why the rest won't.",
     keywords: [
       "by service", "message by service", "send by service", "clients who had",
       "people who had", "send to people who had", "had a certain service",
       "email clients who had", "notify clients who had", "who had a haircut",
       "service they had", "last 90 days", "last 12 months",
+    ],
+    category: "clients",
+    action: { label: "Open Message your clients", featureId: "message-clients" },
+  },
+  {
+    // A shop owner, 2026-11-29, looking at 74 names in the By service list,
+    // most of them left over from Acuity: "Any way for me to remove some from
+    // here?"
+    // 🔴 No primaryFor, and "hide a service" is deliberately NOT a keyword:
+    // that phrase belongs to `hidden-service` (off the booking page), which is
+    // a different job with real consequences for clients. This one only tidies
+    // a list, and its last paragraph points at the other in case that was it.
+    // 🔴 The plural "services" appears in NEITHER the question nor a keyword.
+    // Written the obvious way, this entry took the bare word from the Services
+    // page (a phrase hit on the question is worth more than everything else),
+    // and the test that pins "services" caught it.
+    id: "message-service-list-edit",
+    q: "Can I take old names off the By service list?",
+    a: "Yes. Clients → Message, tap By service, then Edit list under the services. Untick the ones you don't want to see — or tap Hide all and tick back the few you use — then Save. The list shows only the rest, and the button reads “Edit list · 12 hidden” so they're easy to find again.\n\nThis only tidies that one list. Nothing is deleted: your menu, your booking page, the service filter on Clients and every client's history stay as they are. To bring one back, open Edit list and tick it.\n\nIf a message is already aimed at a service you hide, it stays on the list marked “Hidden from this list, still picked”, and goes to the same people.\n\nWant a service off your booking page instead? That's Booking → Services, Shown to clients.",
+    keywords: [
+      "edit list", "by service list too long", "too many in the by service list",
+      "take a service off the list", "old acuity names in the list",
+      "clean up the by service list", "tidy the service list",
+      "shorten the service list", "remove from the by service list",
+      "edit list hidden", "bring a service back to the list",
     ],
     category: "clients",
     action: { label: "Open Message your clients", featureId: "message-clients" },

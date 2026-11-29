@@ -811,6 +811,7 @@ model Shop {
   offers              Offer[]
   offerRedemptions    OfferRedemption[]
   expenses            ShopExpense[]
+  hiddenMessageServices HiddenMessageService[]
   // Provider of the Month: what it applied with, and what it won.
   providerAwardApplications ProviderAwardApplication[]
   providerAwards      ProviderAward[]
@@ -1368,6 +1369,28 @@ model ShopExpense {
   archivedAt      DateTime?
 
   @@index([shopId, archivedAt])
+}
+
+// "ANY WAY FOR ME TO REMOVE SOME FROM HERE?" - a service the shop took off the
+// "By service" list on its Messages page (engines/hiddenMessageServices.ts).
+//
+// A shop that moved over from another booking system can carry seventy service
+// names, most of them old ones nobody will ever message about. One row = one
+// name hidden from THAT LIST ONLY. It is a tidy-up, not a deletion: the menu,
+// the booking page, the Clients filter, Insights and every client's history
+// are untouched, and a message already aimed at a hidden service still sends.
+//
+// `key` is the list's own key (engines/broadcastServices.ts): `id:<serviceId>`
+// for a menu item, `name:<lower-cased name>` for a name only the old system
+// used. No foreign key to Service on purpose - a synced name has no row to
+// point at, and a deleted service's leftover key simply matches nothing.
+model HiddenMessageService {
+  shopId    String
+  shop      Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  key       String
+  createdAt DateTime @default(now())
+
+  @@id([shopId, key])
 }
 
 // OFFERS & CODES (engines/offers.ts). Separate from Promotion on purpose: a

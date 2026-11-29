@@ -13,6 +13,11 @@ import {
   serviceAudienceOptions,
   type SinceDays,
 } from "../engines/broadcastServices.js";
+import {
+  MAX_HIDDEN_MESSAGE_SERVICES,
+  changeHiddenMessageServices,
+  hiddenMessageServiceKeys,
+} from "../engines/hiddenMessageServices.js";
 import { logger } from "../logger.js";
 
 /**
@@ -186,6 +191,10 @@ broadcastsRouter.post("/preview", async (req, res) => {
  * GET /api/broadcasts/services?sinceDays=90 - the "By service" list: the menu,
  * plus synced names that match none of it, each with how many current clients
  * had it in that window. Counts only; who they are is never sent to the page.
+ *
+ * Every entry says whether the shop has hidden it from this list. A hidden one
+ * is still SENT, flagged: the page needs its name to offer it back, and a
+ * message already aimed at it still has to show it picked.
  */
 broadcastsRouter.get("/services", async (req, res) => {
   const raw = req.query.sinceDays;
@@ -195,8 +204,53 @@ broadcastsRouter.get("/services", async (req, res) => {
     return;
   }
   const shopId = req.shop!.id;
-  const options = await runWithShop(shopId, (tx) => serviceAudienceOptions(tx, shopId, sinceDays, new Date()));
-  res.json({ options });
+  const { options, hidden } = await runWithShop(shopId, async (tx) => ({
+    options: await serviceAudienceOptions(tx, shopId, sinceDays, new Date()),
+    hidden: await hiddenMessageServiceKeys(tx, shopId),
+  }));
+  res.json({ options: options.map((o) => ({ ...o, hidden: hidden.has(o.key) })) });
+});
+
+const hiddenKeys = z.array(z.string().min(1).max(200)).max(MAX_HIDDEN_MESSAGE_SERVICES);
+const hiddenChangeSchema = z
+  .object({ hide: hiddenKeys.optional(), show: hiddenKeys.optional() })
+  .strict();
+
+const HIDDEN_REFUSALS = {
+  invalid_key: { status: 400, error: "invalid_input", message: "That isn't a service on your list." },
+  conflict: { status: 400, error: "invalid_input", message: "A service can't be hidden and shown at once." },
+  unknown_service: { status: 400, ...UNKNOWN_SERVICE },
+  too_many: {
+    status: 400,
+    error: "too_many_hidden",
+    message: `That's more than ${MAX_HIDDEN_MESSAGE_SERVICES} hidden services. Put some back first.`,
+  },
+} as const;
+
+/**
+ * PATCH /api/broadcasts/services/hidden - take services off the "By service"
+ * list, or put them back. Body: { hide?: string[], show?: string[] }.
+ *
+ * 🔴 ONLY THE LIST CHANGES. Nothing is deleted, no message's audience moves,
+ * and the menu, booking page, Clients filter and Insights never read this.
+ * A change (not the whole set) on purpose - see changeHiddenMessageServices.
+ */
+broadcastsRouter.patch("/services/hidden", async (req, res) => {
+  const parsed = hiddenChangeSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "invalid_input", issues: parsed.error.issues });
+    return;
+  }
+  const result = await changeHiddenMessageServices(req.shop!.id, {
+    hide: parsed.data.hide ?? [],
+    show: parsed.data.show ?? [],
+  });
+  if (!result.ok) {
+    const { status, ...body } = HIDDEN_REFUSALS[result.reason];
+    res.status(status).json(body);
+    return;
+  }
+  res.json({ ok: true, hidden: result.hidden });
 });
 
 /**
