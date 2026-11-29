@@ -4,9 +4,71 @@ import {
   isUsableBookingLink,
   messageBookingUrl,
   rebookPath,
+  shareDomainOf,
+  shareLinks,
   showsRequestForm,
   type BookingLinkShop,
 } from "./bookingLinks.js";
+
+/**
+ * "Instead of it saying ChairBack in the url for their booking it should say
+ * the domain that they purchased."
+ */
+describe("the links a shop owner hands out", () => {
+  const base = "https://getchairback.com/";
+  const owned = {
+    customDomain: "sharplinestudio.com",
+    customDomainVerifiedAt: new Date("2026-11-01T00:00:00Z"),
+    publicPageEnabled: true,
+    slug: "sharp-line",
+  };
+
+  it("🔴 a working domain of the shop's own is the link, not getchairback.com", () => {
+    const shareDomain = shareDomainOf(owned);
+    expect(shareDomain).toBe("sharplinestudio.com");
+    expect(shareLinks({ slug: "sharp-line", shareDomain }, base)).toEqual({
+      book: "https://sharplinestudio.com/book",
+      page: "https://sharplinestudio.com",
+      onOwnDomain: true,
+    });
+  });
+
+  it("no domain: the getchairback.com links, as always", () => {
+    expect(shareLinks({ slug: "sharp-line", shareDomain: null }, base)).toEqual({
+      book: "https://getchairback.com/book/sharp-line",
+      page: "https://getchairback.com/s/sharp-line",
+      onOwnDomain: false,
+    });
+    // An older API sends no shareDomain at all.
+    expect(shareLinks({ slug: "sharp-line" }, base).book).toBe("https://getchairback.com/book/sharp-line");
+    expect(shareLinks({ slug: null }, base)).toEqual({ book: null, page: null, onOwnDomain: false });
+  });
+
+  it("🔴 a domain that would answer 'not found' is never handed out", () => {
+    // Each of these is a state in which the domain lookup refuses the shop.
+    expect(shareDomainOf({ ...owned, customDomainVerifiedAt: null }), "not proven yet").toBeNull();
+    expect(shareDomainOf({ ...owned, publicPageEnabled: false }), "page switched off").toBeNull();
+    expect(shareDomainOf({ ...owned, slug: null }), "no handle").toBeNull();
+    expect(shareDomainOf({ ...owned, customDomain: null }), "no domain").toBeNull();
+    expect(shareDomainOf({ ...owned, customDomain: "  " }), "blank").toBeNull();
+  });
+
+  it("only ever a bare host name: nothing that could build a link to somewhere else", () => {
+    for (const bad of ["https://evil.example", "evil.example/path", "evil.example:8080", "a b.com", "localhost", "x.com?y=1", "x.com#z"]) {
+      expect(shareDomainOf({ ...owned, customDomain: bad }), bad).toBeNull();
+      // And the link builder refuses one that reached it some other way.
+      expect(shareLinks({ slug: "sharp-line", shareDomain: bad }, base).book, bad).toBe(
+        "https://getchairback.com/book/sharp-line",
+      );
+    }
+    expect(shareDomainOf({ ...owned, customDomain: " SharpLineStudio.COM " })).toBe("sharplinestudio.com");
+  });
+
+  it("what ChairBack sends by text or email is untouched: still getchairback.com", () => {
+    const shop: BookingLinkShop = { bookingMode: "native", bookingUrl: null, slug: "sharp-line", publicPageEnabled: true };
+    expect(bookNowUrl(shop, base)).toBe("https://getchairback.com/book/sharp-line");
+  });
+});
 
 describe("showsRequestForm - the shop page and the request route share it", () => {
   const shop = (bookingMode: string, bookingUrl: string | null, takesRequests: boolean) =>

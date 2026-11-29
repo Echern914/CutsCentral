@@ -245,6 +245,14 @@ export function DomainCard({ initial }: { initial: DomainStatus }) {
                 getchairback.com address in results.
               </p>
             )}
+            {live && (
+              <p className="text-sm text-muted" data-testid="domain-links-note">
+                While your page is switched on, your booking link, the Share button and
+                your QR code use <span className="text-offwhite">{status.domain}/book</span>.
+                Texts and emails we send still link to getchairback.com, so they keep
+                getting delivered.
+              </p>
+            )}
 
             <div className="flex flex-wrap gap-2">
               {!live && (

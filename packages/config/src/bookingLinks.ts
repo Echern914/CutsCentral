@@ -125,8 +125,73 @@ export function rebookPath(
 }
 
 // The link a shop HANDS OUT (dashboard link, share tile, QR code, broadcast
-// push landing) stays /book/<slug> in every mode, built where it is used. That
-// page decides at visit time - the booking form on ChairBack booking, else a
-// redirect to the shop's page, whose Book button follows bookNowUrl - so a
-// printed code survives a later switch, and it stays a /book/ link, which the
-// iOS app claims as a universal link (a /s/ link would open Safari).
+// push landing) is a /book/ link in every mode. That page decides at visit
+// time - the booking form on ChairBack booking, else a redirect to the shop's
+// page, whose Book button follows bookNowUrl - so a printed code survives a
+// later switch, and on getchairback.com it stays a /book/ link, which the iOS
+// app claims as a universal link (a /s/ link would open Safari).
+
+/** The shop facts that decide whether its own domain can be handed out. */
+export interface OwnDomainShop {
+  customDomain: string | null;
+  customDomainVerifiedAt: Date | string | null;
+  publicPageEnabled: boolean;
+  slug: string | null;
+}
+
+/** A bare host name: labels and dots only. Never a scheme, a path or a port. */
+const HOST = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
+
+/**
+ * The shop's own domain, when a client sent there right now would reach the
+ * shop - else null.
+ *
+ * 🔴 THE SAME FOUR FACTS THE DOMAIN LOOKUP REQUIRES (api routes/shops.ts,
+ * `/-/by-domain/:host`): a domain, proven to be the shop's, a page that is
+ * switched on, and a handle. Short of all four the domain answers "not found",
+ * so a link or a printed code that named it would be a dead end. A shop that
+ * hides its page gets its getchairback.com link back, which still books.
+ */
+export function shareDomainOf(shop: OwnDomainShop): string | null {
+  const host = shop.customDomain?.trim().toLowerCase() ?? "";
+  if (!host || !HOST.test(host)) return null;
+  if (!shop.customDomainVerifiedAt || !shop.publicPageEnabled || !shop.slug) return null;
+  return host;
+}
+
+/** What the dashboard knows about the shop it is building links for. */
+export interface ShareLinkShop {
+  slug: string | null;
+  /** shareDomainOf(shop), as the API sends it. Absent from an older API. */
+  shareDomain?: string | null;
+}
+
+/**
+ * THE LINKS A SHOP OWNER HANDS OUT: the booking link they copy, the share
+ * sheet, the QR code, the page link.
+ *
+ * On the shop's own domain when it has a working one (`theirdomain.com/book`),
+ * because an owner who bought a domain does not want to hand out somebody
+ * else's. Otherwise the getchairback.com link, as always.
+ *
+ * NOT for anything ChairBack sends by text or email - those stay on
+ * getchairback.com (bookNowUrl / messageBookingUrl): carriers filter links to
+ * a domain no web filter has categorized yet, and a brand-new domain is one.
+ * And not for the owner's own preview ("Open", `?from=dashboard`), which needs
+ * the owner's session, and a session never lives on a customer's domain.
+ *
+ * A link on the shop's domain does not open the ChairBack app the way a
+ * getchairback.com/book link does; it opens the same page in the browser.
+ */
+export function shareLinks(
+  shop: ShareLinkShop,
+  appBaseUrl: string,
+): { book: string | null; page: string | null; onOwnDomain: boolean } {
+  const domain = shop.shareDomain?.trim().toLowerCase() ?? "";
+  if (domain && HOST.test(domain)) {
+    return { book: `https://${domain}/book`, page: `https://${domain}`, onOwnDomain: true };
+  }
+  if (!shop.slug) return { book: null, page: null, onOwnDomain: false };
+  const base = trimBase(appBaseUrl);
+  return { book: `${base}/book/${shop.slug}`, page: `${base}/s/${shop.slug}`, onOwnDomain: false };
+}

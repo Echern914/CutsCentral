@@ -26,6 +26,7 @@ import {
   type RewardsSectionKey,
 } from "@chairback/config/constants";
 import { publicShopAddress } from "@chairback/config/shopAddress";
+import { shareLinks } from "@chairback/config/bookingLinks";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { FormError } from "@/components/ui/FormError";
 import { useToast } from "@/components/ui/Toast";
@@ -153,7 +154,12 @@ export function PageEditor({
   const pageUrl = `${appBase}/s/${slug || "your-shop"}`;
   // The SAVED link, for the name hint: renaming never moves it (the API only
   // mints a slug when a shop is created), so it is the one in clients' hands.
-  const savedPageUrl = settings.slug ? `${appBase}/s/${settings.slug}` : null;
+  const own = shareLinks({ slug: settings.slug, shareDomain: settings.shareDomain }, appBase);
+  const savedPageUrl = own.onOwnDomain ? own.page : settings.slug ? `${appBase}/s/${settings.slug}` : null;
+  // The link to HAND OUT: the shop's own domain when it has a working one.
+  // `pageUrl` stays the getchairback.com address - it is what Open previews,
+  // and the owner's session only exists there.
+  const publicUrl = own.onOwnDomain && own.page ? own.page : pageUrl;
   const nameError = shopNameError(name) ?? fieldErrors.name;
   const activeTheme = PAGE_THEMES[(theme as PageThemeKey) in PAGE_THEMES ? (theme as PageThemeKey) : "classic"];
   // Client-side mirrors of the API's validation (same shared regexes), so a bad
@@ -375,15 +381,18 @@ export function PageEditor({
 
   function copyUrl() {
     navigator.clipboard
-      ?.writeText(pageUrl)
+      ?.writeText(publicUrl)
       .then(() => toast("Page link copied", "success"))
       .catch(() => toast("Couldn't copy link", "error"));
   }
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-      {/* ---------------- Controls ---------------- */}
-      <div className="flex flex-col gap-6">
+      {/* ---------------- Controls ----------------
+          min-w-0: the page link below is one unbroken line. Without it a long
+          link widens this whole column past a phone screen, and the page
+          scrolls sideways. */}
+      <div className="flex min-w-0 flex-col gap-6" data-testid="page-controls">
         {/* Shop name: the heading of both public pages. It lived only in the
             Settings card at the bottom of the Overview, inside the texting
             settings, where barbers never found it. The Settings card keeps its
@@ -429,7 +438,9 @@ export function PageEditor({
         <Card className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div className="min-w-0">
             <p className="text-[10px] uppercase tracking-wide text-muted">Your public link</p>
-            <p className="truncate font-mono text-sm text-offwhite">{pageUrl}</p>
+            <p className="truncate font-mono text-sm text-offwhite" data-testid="public-link">
+              {publicUrl}
+            </p>
           </div>
           <div className="flex items-center gap-2">
             <button
