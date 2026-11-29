@@ -914,7 +914,7 @@ export const SUPPORT_CAPABILITIES: readonly SupportCapability[] = [
     mcpTool: "help_find_feature",
     readOnly: true,
     confirmationRequired: false,
-    safeFallback: "Clients -> Message your clients, then pick a tier or By service.",
+    safeFallback: "Clients -> Message (at the top), then pick a tier or By service.",
     neverExpose: ["customer names", "customer email addresses"],
   },
   {

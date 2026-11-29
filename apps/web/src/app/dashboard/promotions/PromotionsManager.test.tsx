@@ -213,11 +213,11 @@ describe("promo to the composer", () => {
   it("links the promo, and the tiers picked, to Email or notify", () => {
     render(<PromotionsManager promotions={[promo]} rewardsEnabled premiumLocked />);
     const link = () => screen.getByRole("link", { name: "Email or notify" }).getAttribute("href");
-    expect(link()).toBe("/dashboard/clients?promo=p1");
+    expect(link()).toBe("/dashboard/clients/messages?promo=p1");
     openBlast();
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "tiers" } });
     fireEvent.click(screen.getByRole("button", { name: "Gold" }));
-    expect(link()).toBe("/dashboard/clients?promo=p1&tiers=GOLD");
+    expect(link()).toBe("/dashboard/clients/messages?promo=p1&tiers=GOLD");
   });
 
   it("says the promo itself is still public when only the text is aimed", () => {
