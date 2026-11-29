@@ -47,7 +47,7 @@ import { linkReferralOnShopCreate } from "../services/referral.js";
 import { recordPartnerReferralInTx } from "../services/partnerProgram.js";
 import { resolveTypedReferralCode } from "../services/typedReferralCode.js";
 import { AFFILIATE_CLAIM_COOKIE, HEARD_ABOUT_IDS, checkTellApart, tellApartRefusal } from "@chairback/config";
-import { messageBookingUrl, showsRequestForm } from "@chairback/config/bookingLinks";
+import { messageBookingUrl, shareDomainOf, showsRequestForm } from "@chairback/config/bookingLinks";
 import {
   BOOKING_CHECKLIST_LINE_MAX,
   BOOKING_CHECKLIST_MAX_LINES,
@@ -1923,6 +1923,8 @@ function serializeShop(shop: {
   plan: string;
   slug: string | null;
   publicPageEnabled: boolean;
+  customDomain: string | null;
+  customDomainVerifiedAt: Date | null;
   theme: string;
   pageDesign: string;
   bio: string | null;
@@ -2004,6 +2006,10 @@ function serializeShop(shop: {
     plan: shop.plan,
     slug: shop.slug,
     publicPageEnabled: shop.publicPageEnabled,
+    // The shop's own domain, only while a client sent there would reach the
+    // shop (verified, page on). The dashboard builds the links an owner hands
+    // out from it; null means getchairback.com, as always.
+    shareDomain: shareDomainOf(shop),
     theme: shop.theme,
     pageDesign: pageDesignFor(shop.pageDesign),
     bio: shop.bio,

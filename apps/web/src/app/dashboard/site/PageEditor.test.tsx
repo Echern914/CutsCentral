@@ -70,6 +70,50 @@ beforeEach(() => {
   preview.last = null;
 });
 
+/**
+ * "Instead of it saying ChairBack in the url ... it should say the domain that
+ * they purchased." The page link an owner copies from here is that domain,
+ * once it works. Open stays on getchairback.com: it is the owner's own
+ * preview, and they are signed in there and nowhere else.
+ */
+describe("the page link the owner hands out", () => {
+  const writeText = vi.fn(async (_text: string) => undefined);
+  beforeEach(() => {
+    writeText.mockClear();
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  });
+  const openLink = () => screen.getByRole("link", { name: "Open" });
+
+  it("no domain: the getchairback.com link is shown and copied", () => {
+    render(<PageEditor settings={settings()} appBase="https://app.test" />);
+    expect(screen.getByTestId("public-link").textContent).toBe("https://app.test/s/home-studio");
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    expect(writeText).toHaveBeenCalledWith("https://app.test/s/home-studio");
+    expect(openLink().getAttribute("href")).toBe("https://app.test/s/home-studio?from=dashboard");
+  });
+
+  it("🔴 a working domain of the shop's own is the link shown and copied", () => {
+    render(<PageEditor settings={settings({ shareDomain: "homestudio.example" })} appBase="https://app.test" />);
+    expect(screen.getByTestId("public-link").textContent).toBe("https://homestudio.example");
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    expect(writeText).toHaveBeenCalledWith("https://homestudio.example");
+  });
+
+  it("🔴 a long link cannot widen the screen: the column it sits in is allowed to shrink", () => {
+    // The link is one unbroken line. On a phone a long one pushed every card
+    // on this screen past the right edge, and the page scrolled sideways.
+    render(<PageEditor settings={settings({ slug: "a-very-long-shop-handle-indeed" })} appBase="https://app.test" />);
+    expect(screen.getByTestId("page-controls").className).toMatch(/\bmin-w-0\b/);
+    expect(screen.getByTestId("public-link").className).toMatch(/\btruncate\b/);
+    expect(screen.getByTestId("public-link").parentElement!.className).toMatch(/\bmin-w-0\b/);
+  });
+
+  it("🔴 Open still previews on getchairback.com, where the owner is signed in", () => {
+    render(<PageEditor settings={settings({ shareDomain: "homestudio.example" })} appBase="https://app.test" />);
+    expect(openLink().getAttribute("href")).toBe("https://app.test/s/home-studio?from=dashboard");
+  });
+});
+
 describe("keeping the street address private", () => {
   it("is off for a public address, and says who still gets the street", () => {
     render(<PageEditor settings={settings()} appBase="https://app.test" />);

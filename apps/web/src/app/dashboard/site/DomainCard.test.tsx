@@ -152,6 +152,20 @@ describe("verified", () => {
     expect(screen.queryByText("TXT")).toBeNull(); // nothing left to set
   });
 
+  it("says what the domain now does: the booking link, Share and the QR code use it", () => {
+    mount(status({ domain: "example.com", records, verifiedAt: new Date().toISOString() }));
+    const note = screen.getByTestId("domain-links-note").textContent ?? "";
+    expect(note).toContain("example.com/book");
+    expect(note).toMatch(/booking link, the Share button and\s+your QR code/);
+    // And what stays put, so nobody thinks their reminders are broken.
+    expect(note).toMatch(/Texts and emails we send still link to getchairback\.com/);
+  });
+
+  it("🔴 promises none of that for a domain that is not proven yet", () => {
+    mount(status({ domain: "example.com", records }));
+    expect(screen.queryByTestId("domain-links-note")).toBeNull();
+  });
+
   it("offers no step-by-step guide - there is nothing left to do", () => {
     mount(status({ domain: "example.com", records, verifiedAt: new Date().toISOString() }));
     expect(screen.queryByRole("button", { name: /Step-by-step/i })).toBeNull();

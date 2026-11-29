@@ -129,6 +129,7 @@ import {
 } from "./serviceRowValues";
 import { ServiceOrderList, inSavedOrder } from "./ServiceOrder";
 import { isHiddenService } from "@chairback/config/serviceVisibility";
+import { shareLinks } from "@chairback/config/bookingLinks";
 import { RESCHEDULE_CUTOFF_MAX_HOURS, formatCutoffHours } from "@chairback/config/rescheduleCutoff";
 import { CANCEL_CUTOFF_MAX_HOURS } from "@chairback/config/customerChangeRules";
 import {
@@ -283,7 +284,12 @@ export function BookingManager({
     // unaffected - they already point at Appointments.
     tabs.includes(initialTab as Tab) ? (initialTab as Tab) : "Appointments",
   );
-  const bookUrl = `${appBase}/book/${shop.slug ?? "your-shop"}`;
+  // What the owner OPENS to look at their own booking page: always
+  // getchairback.com, where their session is. What they HAND OUT (the link
+  // they copy, the share sheet, the QR code): the shop's own domain when it
+  // has a working one.
+  const previewUrl = `${appBase}/book/${shop.slug ?? "your-shop"}`;
+  const bookUrl = shareLinks(shop, appBase).book ?? previewUrl;
   const needsSetup = initialStaff.length === 0 || initialServices.length === 0;
 
   // How many double-booked chairs are waiting, for the tab badge. Fetched on
@@ -391,6 +397,7 @@ export function BookingManager({
           <SettingsTab
             shop={shop}
             bookUrl={bookUrl}
+            previewUrl={previewUrl}
             connect={connect}
             apiBase={apiBase}
             toast={toast}
@@ -631,12 +638,19 @@ function ClientChangeRule({
 export function SettingsTab({
   shop,
   bookUrl,
+  previewUrl = bookUrl,
   connect,
   apiBase,
   toast,
 }: {
   shop: BookingShop;
+  /** The link the owner hands out: shown, copied and put in the QR code. */
   bookUrl: string;
+  /**
+   * The link the owner OPENS to look at their own booking page. Always on
+   * getchairback.com, where their session is - never the shop's own domain.
+   */
+  previewUrl?: string;
   connect: ConnectStatus;
   apiBase: string;
   toast: Toast;
@@ -866,7 +880,7 @@ export function SettingsTab({
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted">Your booking link</p>
             <a
-              href={`${bookUrl}?from=dashboard`}
+              href={`${previewUrl}?from=dashboard`}
               target="_blank"
               rel="noreferrer"
               className="block truncate text-sm text-offwhite underline-offset-2 hover:underline"

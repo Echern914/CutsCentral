@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { API_BASE, apiGet } from "@/lib/api";
+import { shareLinks } from "@chairback/config/bookingLinks";
 import { getMe } from "@/lib/me";
 import { homeWithoutShop } from "@/lib/partnerHome";
 import { StatCards, type Stats } from "./_components/StatCards";
@@ -37,6 +38,8 @@ interface ShopMe extends ShopSettings {
   /** The page's Live switch. Off also stops online booking. Optional = older API. */
   publicPageEnabled?: boolean;
   bookingMode?: string;
+  /** The shop's own domain while it works (verified, page on). Optional = older API. */
+  shareDomain?: string | null;
 }
 
 /** Counters behind the home-screen referral row (full list lives on its page). */
@@ -191,7 +194,8 @@ export default async function DashboardPage({
           month: "long",
           day: "numeric",
         }).format(new Date())}
-        bookUrl={shop.slug ? `${appBase}/book/${shop.slug}` : null}
+        // The shop's own domain when it has a working one, else getchairback.com.
+        bookUrl={shareLinks(shop, appBase).book}
         shopName={shop.name}
       />
 
@@ -233,7 +237,10 @@ export default async function DashboardPage({
       {shop.slug && (
         // `id` is the registry's deep link (FEATURE_INDEX "qr-code").
         <div id="qr">
-          <HomeQrCard bookUrl={`${appBase}/book/${shop.slug}`} shopName={shop.name} />
+          <HomeQrCard
+            bookUrl={shareLinks(shop, appBase).book ?? `${appBase}/book/${shop.slug}`}
+            shopName={shop.name}
+          />
         </div>
       )}
 

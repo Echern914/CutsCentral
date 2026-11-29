@@ -36,6 +36,13 @@ export interface WhatsNewEntry {
 /** Newest first. New entries go at the TOP. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-11-28-own-domain-links",
+    date: "2026-11-28",
+    kind: "feature",
+    title: "Your own domain is now your booking link",
+    body: "Connected your own domain? Your booking link, the Share button and your QR code now use it (yourdomain.com/book) instead of getchairback.com. A QR code you already printed still works. Texts and emails we send keep the getchairback.com link.",
+  },
+  {
     id: "2026-11-28-messages-page",
     date: "2026-11-28",
     kind: "feature",
