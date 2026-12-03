@@ -1,6 +1,9 @@
 import { MOBILE_APP } from "@chairback/config/constants";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cookies } from "next/headers";
+import { DEMO } from "@chairback/config/demo";
+import { SESSION_COOKIE_NAME } from "@chairback/config/constants";
 import { APP_NAME, type CadenceKey } from "@chairback/config/constants";
 import { apiPublicGet } from "@/lib/api";
 import { keepTokenPageOnDomain } from "@/lib/customDomainVisit";
@@ -260,6 +263,9 @@ export default async function RewardsPage({
       // the header, no booking CTA (the shop page owns Book). A shop with no
       // page leaves this null and the page keeps standalone behavior.
       shopHref={data.shop.pageSlug ? `/r/${params.magicToken}` : null}
+      // The demo tour ends here. Signed out = a visitor from the landing page,
+      // whose last button goes to sign-up; a signed-in owner goes back home.
+      tourProspect={params.magicToken === DEMO.MAGIC_TOKEN && !cookies().has(SESSION_COOKIE_NAME)}
     />
   );
 }

@@ -36,6 +36,16 @@ export interface WhatsNewEntry {
 /** Newest first. New entries go at the TOP. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-02-tours-finish",
+    date: "2026-12-02",
+    kind: "fix",
+    title: "The guided tours go all the way to the end again",
+    body:
+      "The dashboard tour was getting stuck on Booking and never reached Clients, Rewards or the pages after. " +
+      "The client demo was looping at checkout. Both now walk every step, and the tour bubble is readable on " +
+      "every page. Replay the dashboard tour from Overview.",
+  },
+  {
     id: "2026-11-29-hide-message-services",
     date: "2026-11-29",
     kind: "feature",
