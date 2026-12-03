@@ -8,6 +8,9 @@ import { TOURS, type TourId } from "./tourPaths";
 import { readTourStep, useDemoTour, writeTourStep } from "./state";
 import { useIsNativeApp } from "@/lib/useIsNativeApp";
 
+/** The ?tour=N address this page load already took its step from (see below). */
+let usedTourLink: string | null = null;
+
 /**
  * The guided client-experience tour: a spotlight + callout bubble walked across
  * the demo shop's REAL pages. Each demo-tenant page mounts <DemoTour route> and
@@ -64,11 +67,22 @@ export function DemoTour({
   // Bootstrap from a ?tour=N link (the /demo entries, feature-search deep
   // links, or a shared mid-tour URL). Which TOUR the number belongs to is
   // decided by the page that mounts this component, so ?tour=N is unambiguous.
-  // Query beats storage so a deep link always lands on its step. Read once on
-  // mount — client-side step changes own the URL after.
+  // Query beats storage so a deep link always lands on its step.
+  //
+  // 🔴 Read once per ADDRESS, not once per mount. A page can mount this
+  // component a second time without navigating - the booking page swaps to its
+  // confirmation screen, which renders its own <DemoTour> - and the address
+  // still says the step the viewer ARRIVED on. Re-reading it there threw the
+  // tour from step 11 back to step 6, forever. In-page step changes never
+  // touch the address, so a running tour trusts its own state over a link it
+  // has already used.
   useEffect(() => {
     const raw = new URLSearchParams(window.location.search).get("tour");
     if (raw === null) return;
+    const address = `${tour}:${window.location.pathname}${window.location.search}`;
+    const used = usedTourLink === address && readTourStep(tour) !== null;
+    usedTourLink = address;
+    if (used) return;
     const n = Number(raw);
     if (Number.isInteger(n) && n >= 1 && n <= steps.length && n !== readTourStep(tour)) {
       writeTourStep(tour, n);
@@ -126,10 +140,18 @@ export function DemoTour({
     (n: number) => {
       const target = steps[n - 1];
       if (!target) return;
-      writeTourStep(tour, n);
       if (target.route !== route) {
+        // 🔴 A step on ANOTHER page is not written here: the page it lives on
+        // reads it from ?tour=N when it mounts. Writing it first made this
+        // page see "the running step belongs elsewhere" and snap back to its
+        // own first step (the follow effect above) while the navigation was
+        // still pending - and on the booking page that snap switches a tab,
+        // whose address update cancelled the navigation. The dashboard tour
+        // bounced between steps 4 and 5 and never reached Clients.
         router.push(`${spec.pathFor(target.route)}?tour=${n}`);
+        return;
       }
+      writeTourStep(tour, n);
     },
     [route, router, spec, steps, tour],
   );
@@ -176,7 +198,12 @@ export function DemoTour({
   const pad = 6;
 
   return createPortal(
-    <div className="pointer-events-none fixed inset-0 z-[120]">
+    // data-theme="dark": the bubble is ChairBack's own dark chrome on every
+    // page, so its inks must be the dark theme's whatever the page behind it
+    // wears. Without it the title and the Next button took the LIGHT theme's
+    // inks - near-black on this near-black bubble - once light became the
+    // default.
+    <div className="pointer-events-none fixed inset-0 z-[120]" data-theme="dark">
       {/* Spotlight: a cutout box whose massive shadow dims everything else.
           Falls back to a plain dim when the anchor is missing — never a blank
           screen, the bubble still explains the step. */}

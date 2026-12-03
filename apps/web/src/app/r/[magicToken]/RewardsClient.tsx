@@ -61,6 +61,7 @@ export function RewardsClient({
   playStoreUrl,
   shopHref = null,
   serviceNoun = "visit",
+  tourProspect = false,
 }: {
   data: RewardsData;
   magicToken: string;
@@ -83,6 +84,8 @@ export function RewardsClient({
    * bookingUrl-only shop's clients don't lose their only way to book.
    */
   shopHref?: string | null;
+  /** Demo tour only: nobody is signed in, so its last button offers sign-up. */
+  tourProspect?: boolean;
 }) {
   const {
     shop,
@@ -158,7 +161,7 @@ export function RewardsClient({
       {/* Guided client-experience tour — demo tenant only. Step anchors are the
           data-tour attributes below (keep in sync with
           packages/config/src/demoTour.ts). */}
-      {magicToken === DEMO.MAGIC_TOKEN && <DemoTour route="rewards" />}
+      {magicToken === DEMO.MAGIC_TOKEN && <DemoTour route="rewards" prospect={tourProspect} />}
       <main
         className="relative mx-auto w-full max-w-md px-5 py-10"
         style={{ fontFamily: "var(--page-body)" }}

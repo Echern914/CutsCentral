@@ -21,7 +21,10 @@ export function pathForTourRoute(route: ClientTourRoute): string {
     case "manage":
       return `/book/manage/${DEMO.MANAGE_TOKEN}`;
     case "rewards":
-      return `/r/${DEMO.MAGIC_TOKEN}`;
+      // The punch card lives on the rewards sub-view. /r/<token> alone is the
+      // shop page now, which has none of these steps' anchors: the tour landed
+      // there and restarted at step 1.
+      return `/r/${DEMO.MAGIC_TOKEN}/rewards`;
   }
 }
 
@@ -91,6 +94,11 @@ export const TOURS: Record<TourId, TourSpec> = {
     pathFor: (route) => pathForTourRoute(route as ClientTourRoute),
     finishLabel: "Finish",
     finishHref: "/dashboard",
+    // A visitor from the landing page has no dashboard: "Finish" sent them to
+    // "Welcome back. Sign in". The rewards page passes `prospect` when nobody
+    // is signed in, and the tour ends on the way to start instead.
+    prospectFinishLabel: "Start free →",
+    prospectFinishHref: "/signup",
   },
   dashboard: {
     id: "dashboard",
