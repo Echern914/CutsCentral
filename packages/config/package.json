@@ -23,6 +23,7 @@
     "./platformNotices": "./src/platformNotices.ts",
     "./demo": "./src/demo.ts",
     "./demoTour": "./src/demoTour.ts",
+    "./studentBusiness": "./src/studentBusiness.ts",
     "./features": "./src/features.ts",
     "./help": "./src/help.ts",
     "./helpMatch": "./src/helpMatch.ts",

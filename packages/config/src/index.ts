@@ -17,6 +17,7 @@ export * from "./whatsNew.js";
 export * from "./platformNotices.js";
 export * from "./demo.js";
 export * from "./demoTour.js";
+export * from "./studentBusiness.js";
 export * from "./features.js";
 export * from "./nextPath.js";
 export * from "./mcpScopes.js";

@@ -108,4 +108,12 @@ describe("the page's Live switch", () => {
     fireEvent.click(liveSwitch());
     expect(screen.getByRole("alertdialog")).not.toHaveTextContent(/booking/i);
   });
+
+  it("is locked off for a student business, and says who opens it", () => {
+    render(<PageLiveSwitch initialEnabled={false} booksHere locked />);
+    expect(liveSwitch()).toBeDisabled();
+    expect(screen.getByText(/Your school opens it when you're licensed/)).toBeInTheDocument();
+    fireEvent.click(liveSwitch());
+    expect(save).not.toHaveBeenCalled();
+  });
 });

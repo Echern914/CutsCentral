@@ -20,6 +20,8 @@ export interface ShopPageSettings {
   industry: string;
   serviceNoun: string | null;
   publicPageEnabled: boolean;
+  /** "enrolled" = a student business: the page is locked hidden. Optional = older API. */
+  studentStatus?: string | null;
   theme: string;
   bio: string | null;
   logoUrl: string | null;

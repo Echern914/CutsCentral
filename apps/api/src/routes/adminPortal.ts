@@ -150,6 +150,8 @@ adminPortalRouter.get("/shops", async (req, res) => {
       plan: s.plan,
       subscriptionStatus: s.subscriptionStatus,
       compAccess: s.compAccess,
+      schoolPartner: s.schoolPartner,
+      studentStatus: s.studentStatus,
       subscribed:
         Boolean(s.stripeSubscriptionId) && ACTIVE_STATUSES.has(s.subscriptionStatus),
       hasAccess: hasActiveAccess(s),
@@ -378,9 +380,20 @@ adminPortalRouter.post("/shops/:shopId/comp", async (req, res) => {
     res.status(400).json({ error: "invalid_input" });
     return;
   }
-  const before = await prisma.shop.findUnique({ where: { id: req.params.shopId }, select: { compAccess: true } });
+  const before = await prisma.shop.findUnique({
+    where: { id: req.params.shopId },
+    select: { compAccess: true, studentStatus: true },
+  });
   if (!before) {
     res.status(404).json({ error: "not_found" });
+    return;
+  }
+  // An enrolled student business is free BECAUSE of its enrollment, and its
+  // school ends that (services/studentBusiness.ts). A comp switched here
+  // would be stripped the day the school licenses them - or, switched off,
+  // lock a student out mid-course. The school changes it, not this switch.
+  if (before.studentStatus === "enrolled") {
+    res.status(409).json({ error: "student_business" });
     return;
   }
   let shop: { id: string; compAccess: boolean };
@@ -412,6 +425,30 @@ adminPortalRouter.post("/shops/:shopId/comp", async (req, res) => {
     });
   }
   res.json({ ok: true, ...shop, ...(ownerEmail ? { ownerEmail } : {}) });
+});
+
+// Mark a shop as a SCHOOL PARTNER (or take it back). A school's owner can
+// make businesses on its team free student businesses, so this is an operator
+// decision, never the shop's own. Switching it off stops NEW enrollments; the
+// students it already has stay as they are until the school licenses them.
+const schoolSchema = z.object({ schoolPartner: z.boolean() }).strict();
+
+adminPortalRouter.post("/shops/:shopId/school", async (req, res) => {
+  const parsed = schoolSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "invalid_input" });
+    return;
+  }
+  const { count } = await prisma.shop.updateMany({
+    where: { id: req.params.shopId },
+    data: { schoolPartner: parsed.data.schoolPartner },
+  });
+  if (count === 0) {
+    res.status(404).json({ error: "not_found" });
+    return;
+  }
+  logger.info({ shopId: req.params.shopId, schoolPartner: parsed.data.schoolPartner }, "school partner switched");
+  res.json({ ok: true, id: req.params.shopId, schoolPartner: parsed.data.schoolPartner });
 });
 
 /**

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { apiSend } from "@/lib/api";
+import { STUDENT_PAGE_LOCKED } from "@chairback/config/studentBusiness";
 import { SHOP_NAME_EMPTY, SHOP_NAME_TOO_LONG } from "./shopName";
 
 export interface PageSettingsInput {
@@ -110,6 +111,9 @@ export async function savePageAction(
   }
   if (res.error === "forbidden_role") {
     return { ok: false, error: "Only the shop owner or a manager can change the page. Ask the shop owner." };
+  }
+  if (res.error === "student_page_locked") {
+    return { ok: false, error: STUDENT_PAGE_LOCKED };
   }
   if (res.error === "slug_taken") {
     return {

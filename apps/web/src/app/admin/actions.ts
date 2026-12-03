@@ -17,6 +17,18 @@ export async function setCompAccessAction(
   return { ok: res.ok };
 }
 
+/** Mark a business a school partner: it can give its students free, private businesses. */
+export async function setSchoolPartnerAction(
+  shopId: string,
+  schoolPartner: boolean,
+): Promise<{ ok: boolean }> {
+  const res = await apiSend(`POST` as const, `/api/admin-portal/shops/${shopId}/school`, {
+    schoolPartner,
+  });
+  revalidatePath("/admin");
+  return { ok: res.ok };
+}
+
 export interface TextingSwitchResult {
   ok: boolean;
   enabled?: boolean;
