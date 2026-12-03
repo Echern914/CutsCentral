@@ -464,6 +464,7 @@ export function PageEditor({
             <PageLiveSwitch
               initialEnabled={settings.publicPageEnabled}
               booksHere={settings.bookingMode === "native"}
+              locked={settings.studentStatus === "enrolled"}
             />
           </div>
         </Card>

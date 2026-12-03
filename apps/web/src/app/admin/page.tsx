@@ -5,6 +5,7 @@ import { apiGet } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { LocalDate } from "@/components/ui/LocalDate";
 import { CompToggle } from "./CompToggle";
+import { SchoolToggle } from "./SchoolToggle";
 import { PAID_PLAN_KEYS, planLabel, planName } from "./planLabel";
 import { AnalyticsSection, type Analytics } from "./Analytics";
 import { PreflightSection, type Preflight } from "./Preflight";
@@ -52,6 +53,10 @@ interface AdminShop {
   plan: string;
   subscriptionStatus: string;
   compAccess: boolean;
+  /** Can mark members of its team as student businesses. Optional = older API. */
+  schoolPartner?: boolean;
+  /** "enrolled" | "licensed" when a school made this a student business. */
+  studentStatus?: string | null;
   subscribed: boolean;
   hasAccess: boolean;
   trialEndsAt: string | null;
@@ -183,7 +188,7 @@ export default async function AdminPage() {
         <h2 className="mb-3 mt-10 font-display text-lg">All shops</h2>
         <Card className="overflow-hidden p-0">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[880px] text-sm">
+            <table className="w-full min-w-[960px] text-sm">
               <thead>
                 <tr className="border-b border-subtle text-left text-xs uppercase tracking-wide text-muted">
                   <th className="px-4 py-3 font-medium">Shop</th>
@@ -196,6 +201,9 @@ export default async function AdminPage() {
                   </th>
                   <th className="px-4 py-3 font-medium">Joined</th>
                   <th className="px-4 py-3 font-medium" title="Comped: full access without paying">Comped</th>
+                  <th className="px-4 py-3 font-medium" title="School partner: can give its students free, private businesses">
+                    School
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -223,11 +231,14 @@ export default async function AdminPage() {
                     <td className="px-4 py-3">
                       <CompToggle shopId={s.id} initial={s.compAccess} shopName={s.name} />
                     </td>
+                    <td className="px-4 py-3">
+                      <SchoolToggle shopId={s.id} initial={s.schoolPartner === true} shopName={s.name} />
+                    </td>
                   </tr>
                 ))}
                 {shops.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="px-4 py-8 text-center text-sm text-muted">
+                    <td colSpan={9} className="px-4 py-8 text-center text-sm text-muted">
                       No shops yet.
                     </td>
                   </tr>
@@ -264,7 +275,9 @@ function Stat({
 }
 
 function StatusPill({ shop }: { shop: AdminShop }) {
-  const [text, cls] = shop.compAccess
+  const [text, cls] = shop.studentStatus === "enrolled"
+    ? ["Student", "bg-gold/15 text-gold"]
+    : shop.compAccess
     ? ["Comped", "bg-gold/15 text-gold"]
     : shop.subscribed
       ? shop.subscriptionStatus === "past_due"

@@ -8,6 +8,7 @@ import type { RentHistory, RentPeriod, RentSummary } from "@/lib/boothRent";
 import type { TeamActivityItem } from "@/lib/teamNumbers";
 import type { TeamScheduleData } from "@/lib/teamSchedule";
 import type { TeamDeskData } from "@/lib/teamWalkIns";
+import type { StudentAction } from "@chairback/config/studentBusiness";
 
 /** Re-read the roster after any change (server is the source of truth). */
 export async function teamAction(): Promise<TeamData | null> {
@@ -109,6 +110,16 @@ export async function approveLinkAction(id: string): Promise<TeamActionResult> {
 /** Decline a request, or take someone off the team. */
 export async function endLinkAction(id: string): Promise<TeamActionResult> {
   const res = await apiSend<{ ok: boolean }>("POST", `/api/team/links/${id}/end`);
+  revalidatePath("/dashboard/team");
+  return res.ok ? { ok: true } : { ok: false, error: res.error };
+}
+
+/**
+ * A school marks a member a student business ("enroll"), confirms their
+ * license ("license"), or takes the student business off ("unenroll").
+ */
+export async function studentLinkAction(id: string, action: StudentAction): Promise<TeamActionResult> {
+  const res = await apiSend<{ ok: boolean }>("POST", `/api/team/links/${id}/student`, { action });
   revalidatePath("/dashboard/team");
   return res.ok ? { ok: true } : { ok: false, error: res.error };
 }

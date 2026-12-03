@@ -20,6 +20,7 @@ import { ClientDemoCard } from "./_components/ClientDemoCard";
 import { TourReplayButton } from "./_components/TourReplayButton";
 import { SyncHealthBanner } from "./_components/SyncHealthBanner";
 import { HiddenPageBanner } from "./_components/HiddenPageBanner";
+import { StudentBanner } from "./_components/StudentBanner";
 import { SetupChecklist } from "./_components/SetupChecklist";
 import { HoursMissingNotice } from "./_components/HoursMissingNotice";
 import { getOnboardingState } from "@/app/onboarding/state";
@@ -37,6 +38,8 @@ interface ShopMe extends ShopSettings {
   slug: string | null;
   /** The page's Live switch. Off also stops online booking. Optional = older API. */
   publicPageEnabled?: boolean;
+  /** "enrolled" = a student business: free, page locked hidden. Optional = older API. */
+  studentStatus?: string | null;
   bookingMode?: string;
   /** The shop's own domain while it works (verified, page on). Optional = older API. */
   shareDomain?: string | null;
@@ -200,8 +203,13 @@ export default async function DashboardPage({
       />
 
       {/* Only a real `false`: an older API that sends nothing is no warning. */}
-      {shop.slug && shop.publicPageEnabled === false && (
-        <HiddenPageBanner booksHere={shop.bookingMode === "native"} />
+      {/* A student business cannot turn its page on, so it gets the reason
+          instead of a button the API would refuse. */}
+      {shop.studentStatus === "enrolled" ? (
+        <StudentBanner />
+      ) : (
+        shop.slug &&
+        shop.publicPageEnabled === false && <HiddenPageBanner booksHere={shop.bookingMode === "native"} />
       )}
 
       <SyncHealthBanner

@@ -376,6 +376,23 @@ model Shop {
   // rather than a trial, so the dashboard can tell it "your complimentary
   // access has ended" instead of calling it a trial (routes/billing.ts lapse).
   compEndedAt          DateTime?
+  // SCHOOL PARTNER: this shop is a school whose owner may mark businesses on
+  // its team as STUDENT businesses (below). Operator-only, like compAccess:
+  // it hands out free access, so no shop can switch it on for itself.
+  schoolPartner        Boolean   @default(false)
+  // STUDENT BUSINESS (services/studentBusiness.ts is the only writer).
+  //   'enrolled' = a student at studentSchoolShopId: free (compAccess is held
+  //                true by the enrollment) and the public page is LOCKED hidden,
+  //                so nothing can be booked or sold from it before a licence;
+  //   'licensed' = the school confirmed the licence: the lock is gone and the
+  //                graduate's free Premium months run on trialEndsAt;
+  //   NULL       = not a student business (every shop until a school says so).
+  studentStatus        String?
+  studentSchoolShopId  String?
+  studentSchool        Shop?     @relation("StudentSchool", fields: [studentSchoolShopId], references: [id], onDelete: SetNull)
+  students             Shop[]    @relation("StudentSchool")
+  studentEnrolledAt    DateTime?
+  studentLicensedAt    DateTime?
   // Trial-expiry reminder emails: the highest stage already sent (0 = none,
   // 1 = "a week left", 2 = "ends tomorrow", 3 = "trial ended"). Monotonic - the
   // sweep only ever advances it (compare-and-set BEFORE sending), so each stage

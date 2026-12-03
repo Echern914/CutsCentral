@@ -331,7 +331,16 @@ export function linksForTeam(shopId: string) {
       orderBy: [{ status: "asc" }, { requestedAt: "asc" }],
       include: {
         memberShop: {
-          select: { ...SHOP_CARD, owner: { select: { name: true, email: true } } },
+          select: {
+            ...SHOP_CARD,
+            owner: { select: { name: true, email: true } },
+            // Whether this member is a student business, and of which school
+            // (the route shows it only when the school is the one asking).
+            studentStatus: true,
+            studentSchoolShopId: true,
+            studentEnrolledAt: true,
+            studentLicensedAt: true,
+          },
         },
       },
     }),

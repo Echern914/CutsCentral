@@ -25,6 +25,7 @@ import { TeamSchedule } from "./TeamSchedule";
 import type { TeamScheduleData } from "@/lib/teamSchedule";
 import { TeamWalkIns } from "./TeamWalkIns";
 import { MemberSetup } from "./MemberSetup";
+import { StudentBusiness, type StudentInfo } from "./StudentBusiness";
 import type { SetupProgress } from "@chairback/config/onboarding";
 import type { TeamDeskData } from "@/lib/teamWalkIns";
 
@@ -42,6 +43,10 @@ const COMPARED_WITH: Record<string, string> = {
 };
 
 export interface TeamLinksData {
+  /** This business is a school partner: it can mark members as student businesses. */
+  school?: boolean;
+  /** Free Premium days a graduate gets once licensed. */
+  graduateFreeDays?: number;
   /**
    * The window the numbers cover. Optional: an API a deploy behind sends
    * neither this nor `totals`, and the card shows the 30 days without them.
@@ -70,6 +75,8 @@ export interface TeamLinksData {
     rent: RentSummary;
     /** Their setup, yes/no per step; null = they hid it. Absent: older API. */
     setup?: SetupProgress | null;
+    /** A student business of this school; null = an ordinary member. Absent: older API. */
+    student?: StudentInfo | null;
   }[];
   /**
    * Booth rent with members who left (ENDED) or are asking to come back
@@ -406,6 +413,19 @@ export function IndependentTeam({
                     </button>
                   </div>
                   <MemberSetup setup={m.setup} />
+                  {(data.school || m.student) && (
+                    <StudentBusiness
+                      linkId={m.id}
+                      businessName={m.business.name}
+                      student={m.student ?? null}
+                      canEnroll={data.school === true}
+                      freeDays={data.graduateFreeDays ?? 90}
+                      onChanged={async () => {
+                        const fresh = await teamLinksAction(period);
+                        if (fresh) setData(fresh);
+                      }}
+                    />
+                  )}
                   <MemberStatGrid stats={teamStats(m.numbers, vocab)} />
                   <OwnerRent
                     linkId={m.id}

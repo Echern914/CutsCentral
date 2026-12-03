@@ -27,6 +27,8 @@ import {
 import { PERIODS } from "../engines/insightsWindow.js";
 import { endMentorshipsForLink, pairMentor, pairingsForTeam } from "../services/teamMentorships.js";
 import { dayWindow, memberDay, scheduleDays } from "../services/teamSchedule.js";
+import { changeStudent, endStudentOnLeave } from "../services/studentBusiness.js";
+import { GRADUATE_FREE_DAYS, STUDENT_ACTIONS, studentStatusOf } from "@chairback/config/studentBusiness";
 import { deskLine, deskMembers } from "../services/teamWalkIns.js";
 import {
   HAS_RENT_RECORDS,
@@ -568,6 +570,17 @@ teamRouter.get("/links", requireOwner, async (req, res) => {
         // How far their setup is - yes/no per step, never a count or a
         // client - unless they've hidden it. On to start (Eric, 2026-10-16).
         setup: l.shareSetup ? setupProgress(await onboardingFactsFor(l.memberShop.id)) : null,
+        // A student business of THIS school: free and private until the
+        // school confirms the licence. Another school's student is not ours
+        // to describe, so it reads as an ordinary member.
+        student:
+          l.memberShop.studentSchoolShopId === shop.id && studentStatusOf(l.memberShop.studentStatus)
+            ? {
+                status: studentStatusOf(l.memberShop.studentStatus)!,
+                enrolledAt: l.memberShop.studentEnrolledAt?.toISOString() ?? null,
+                licensedAt: l.memberShop.studentLicensedAt?.toISOString() ?? null,
+              }
+            : null,
         // Booth rent is the owner's own ledger with this member, not one of
         // the member's numbers - so it's always shown to the owner.
         rent: await runAsOwner((tx) => rentSummary(tx, l.id, shop.timezone, now)),
@@ -576,6 +589,12 @@ teamRouter.get("/links", requireOwner, async (req, res) => {
   // Rent "paid up": members with rent in effect who owe nothing right now.
   const withRent = active.filter((m) => m.rent.rate !== null || m.rent.balanceCents > 0);
   res.json({
+    // A school partner can mark members as student businesses. Read fresh:
+    // an operator's switch shows on the next load, not the next sign-in.
+    school: await prisma.shop
+      .findUnique({ where: { id: shop.id }, select: { schoolPartner: true } })
+      .then((s) => s?.schoolPartner === true),
+    graduateFreeDays: GRADUATE_FREE_DAYS,
     period: { key: period, label: PERIODS[period].label, options: TEAM_PERIODS },
     // Summed only over members who share each number - see teamTotals.
     totals: {
@@ -785,6 +804,8 @@ teamRouter.post("/links/:id/end", accountLimiter, requireOwner, async (req, res)
       await stopRentOnLeave(tx, req.params.id!, shop.timezone, req.userId!);
       // Off the team: every mentor pairing they were in ends with it.
       await endMentorshipsForLink(tx, was.id);
+      // ...and so does a student business that was not licensed yet.
+      await endStudentOnLeave(tx, was.id);
     }
     return count;
   });
@@ -793,6 +814,83 @@ teamRouter.post("/links/:id/end", accountLimiter, requireOwner, async (req, res)
     return;
   }
   res.json({ ok: true });
+});
+
+// ---- STUDENT BUSINESSES: a school's free, private accounts for its students
+// (services/studentBusiness.ts has the rules).
+
+const studentSchema = z.object({ action: z.enum(STUDENT_ACTIONS) }).strict();
+
+/**
+ * POST /api/team/links/:id/student - the school's owner makes a member a
+ * student business ("enroll"), confirms their licence ("license"), or takes
+ * the student business back off ("unenroll").
+ */
+teamRouter.post("/links/:id/student", accountLimiter, requireOwner, async (req, res) => {
+  const shop = req.shop!;
+  const parsed = studentSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "invalid_input" });
+    return;
+  }
+  const { action } = parsed.data;
+  const result = await runAsOwner((tx) =>
+    changeStudent(tx, { teamShopId: shop.id, linkId: req.params.id!, action }),
+  );
+  if (!result.ok) {
+    res.status(result.error === "not_found" ? 404 : 409).json({ error: result.error });
+    return;
+  }
+  // The student hears what changed for them. A failed send never undoes it:
+  // their dashboard says the same thing.
+  if (emailEnabled()) {
+    const until = result.freeUntil?.toLocaleDateString("en-US", {
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+      timeZone: shop.timezone,
+    });
+    const mail =
+      action === "enroll"
+        ? {
+            subject: `${result.member.name} is now a free student business`,
+            text: [
+              `${shop.name} made ${result.member.name} a student business on ${APP_NAME}.`,
+              "",
+              "It's free while you're a student there. Set up your services, prices, hours and your page - everything is yours to build.",
+              "",
+              `Your page stays private until ${shop.name} confirms you're licensed. Then you open it with one switch.`,
+              `${env.APP_BASE_URL}/dashboard`,
+            ],
+          }
+        : action === "license"
+          ? {
+              subject: `You're licensed - ${result.member.name} can open`,
+              text: [
+                `${shop.name} confirmed your license. Congratulations.`,
+                "",
+                `Your page is yours to open: Site, then switch it to Live.`,
+                `${env.APP_BASE_URL}/dashboard/site`,
+                "",
+                `Premium is free until ${until}. You'll hear from us before it ends, and you pick a plan only if you want to keep going.`,
+              ],
+            }
+          : {
+              subject: `${result.member.name} is no longer a student business`,
+              text: [
+                `${shop.name} took the student business off ${result.member.name} on ${APP_NAME}.`,
+                "",
+                "Nothing you built changed, and your page is yours to switch on. The free student access has ended, so you may be asked to pick a plan.",
+                `${env.APP_BASE_URL}/dashboard/billing`,
+              ],
+            };
+    try {
+      await sendEmail({ to: result.member.ownerEmail, subject: mail.subject, text: mail.text.join("\n") });
+    } catch (err) {
+      logger.warn({ err, teamShopId: shop.id, action }, "student business email failed");
+    }
+  }
+  res.json({ ok: true, freeUntil: result.freeUntil?.toISOString() ?? null });
 });
 
 // ---- BOOTH RENT: a manual tracker (services/boothRent.ts has the rules).

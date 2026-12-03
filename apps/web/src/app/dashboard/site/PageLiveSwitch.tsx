@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { cn } from "@/lib/cn";
+import { STUDENT_PAGE_LOCKED } from "@chairback/config/studentBusiness";
 import { savePageAction } from "./actions";
 
 /**
@@ -36,10 +37,16 @@ export function liveStatus(enabled: boolean, booksHere: boolean): string {
 export function PageLiveSwitch({
   initialEnabled,
   booksHere,
+  locked = false,
 }: {
   initialEnabled: boolean;
   /** The shop takes ChairBack bookings, so hiding the page stops them too. */
   booksHere: boolean;
+  /**
+   * A student business: the page stays hidden until the school confirms the
+   * license (the API refuses to turn it on). The switch says so and is off.
+   */
+  locked?: boolean;
 }) {
   const [enabled, setEnabled] = useState(initialEnabled);
   const [confirming, setConfirming] = useState(false);
@@ -91,7 +98,7 @@ export function PageLiveSwitch({
             {enabled ? "Your page is live" : "Your page is hidden"}
           </p>
           <p id="page-live-status" className="mt-0.5 text-xs text-muted" role="status">
-            {pending ? "Saving…" : liveStatus(enabled, booksHere)}
+            {pending ? "Saving…" : locked && !enabled ? STUDENT_PAGE_LOCKED : liveStatus(enabled, booksHere)}
           </p>
         </div>
         <button
@@ -100,7 +107,7 @@ export function PageLiveSwitch({
           aria-checked={enabled}
           aria-labelledby="page-live-label"
           aria-describedby="page-live-status"
-          disabled={pending}
+          disabled={pending || (locked && !enabled)}
           onClick={onToggle}
           className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center disabled:opacity-60"
         >

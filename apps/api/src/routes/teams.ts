@@ -17,6 +17,7 @@ import {
   teamNumbers,
 } from "../services/teamLinks.js";
 import { memberToday } from "../services/teamSchedule.js";
+import { endStudentOnLeave } from "../services/studentBusiness.js";
 import {
   HAS_RENT_RECORDS,
   rateHistory,
@@ -480,6 +481,8 @@ teamsRouter.post("/:id/leave", accountLimiter, async (req, res) => {
       await recordTeamEvent(tx, was, was.status === "ACTIVE" ? "left" : "withdrew");
       // Off the team: every mentor pairing they were in ends with it.
       await endMentorshipsForLink(tx, was.id);
+      // ...and so does a student business that was not licensed yet.
+      await endStudentOnLeave(tx, was.id);
       const link = await tx.teamLink.findUniqueOrThrow({
         where: { id: req.params.id },
         select: { teamShop: { select: { timezone: true } } },

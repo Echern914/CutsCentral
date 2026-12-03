@@ -908,6 +908,21 @@ shopsRouter.patch("/me", requireUser, requireShop, requireActiveAccess, async (r
     res.status(400).json({ error: "invalid_input", issues: parsed.error.issues });
     return;
   }
+  // 🔴 A STUDENT BUSINESS'S PAGE STAYS HIDDEN until its school confirms the
+  // licence (services/studentBusiness.ts). This PATCH is the only writer of
+  // publicPageEnabled a shop can reach, so this is the whole lock. Read fresh,
+  // not from the request's shop: the school may have licensed them a moment
+  // ago, or enrolled them a moment ago.
+  if (parsed.data.publicPageEnabled === true) {
+    const fresh = await prisma.shop.findUnique({
+      where: { id: req.shop!.id },
+      select: { studentStatus: true },
+    });
+    if (fresh?.studentStatus === "enrolled") {
+      res.status(409).json({ error: "student_page_locked" });
+      return;
+    }
+  }
   // `gallery` (items-with-captions) isn't a Shop column - it maps to galleryItems
   // (Json) and supersedes the legacy galleryUrls. Pull it out before the spread.
   const { gallery, ...rest } = parsed.data;
@@ -1923,6 +1938,7 @@ function serializeShop(shop: {
   plan: string;
   slug: string | null;
   publicPageEnabled: boolean;
+  studentStatus: string | null;
   customDomain: string | null;
   customDomainVerifiedAt: Date | null;
   theme: string;
@@ -2006,6 +2022,9 @@ function serializeShop(shop: {
     plan: shop.plan,
     slug: shop.slug,
     publicPageEnabled: shop.publicPageEnabled,
+    // "enrolled" = a student business: free, and the page above is locked
+    // hidden until its school confirms the licence. null for everyone else.
+    studentStatus: shop.studentStatus,
     // The shop's own domain, only while a client sent there would reach the
     // shop (verified, page on). The dashboard builds the links an owner hands
     // out from it; null means getchairback.com, as always.
