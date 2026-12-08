@@ -111,9 +111,15 @@ export function HolidayPricing({
   const [date, setDate] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [dates, setDates] = useState<string[]>([]);
+  // The "same price for every checked service" box. Typing in it sets every
+  // checked service's own box to the same number.
   const [price, setPrice] = useState("");
   const [name, setName] = useState("");
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  // The checked services, each with its OWN price those days (Eric: "if i
+  // want to change multiple prices it would be easier to tap the service and
+  // edit the price"). A service is checked exactly when it has a key here.
+  const [prices, setPrices] = useState<Record<string, string>>({});
+  const picked = useMemo(() => new Set(Object.keys(prices)), [prices]);
   // The saved stretch being edited (its dates), or null when adding. Save
   // takes these dates off every service and writes the form's in one go.
   const [editing, setEditing] = useState<string[] | null>(null);
@@ -137,13 +143,20 @@ export function HolidayPricing({
   const formDates = adding ? allDates() : null;
   const singleDate = formDates && formDates.length === 1 && formDates[0]! >= today ? formDates[0]! : null;
 
+  /** Check a service (at the shared price, when one is set) or uncheck it. */
   function toggle(id: string) {
-    setPicked((cur) => {
-      const next = new Set(cur);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+    setPrices((cur) => {
+      const next = { ...cur };
+      if (id in next) delete next[id];
+      else next[id] = price;
       return next;
     });
+  }
+
+  /** The shared box: every checked service takes the same number. */
+  function setEvery(value: string) {
+    setPrice(value);
+    setPrices((cur) => Object.fromEntries(Object.keys(cur).map((id) => [id, value])));
   }
 
   function reset() {
@@ -154,23 +167,35 @@ export function HolidayPricing({
     setDates([]);
     setPrice("");
     setName("");
-    setPicked(new Set());
+    setPrices({});
   }
 
-  /** Open the form on a saved stretch: its dates, price, services and name. */
+  /** Bring the form into view: on a phone it opens below the list, off screen. */
+  function showForm() {
+    setTimeout(() => {
+      document.getElementById("holiday-form")?.scrollIntoView?.({ block: "start" });
+    }, 0);
+  }
+
+  /** Open the form on a saved stretch: its dates, each service's price, and its name. */
   function beginEdit(run: { dates: string[]; group: HolidayGroup }) {
-    const prices = [...new Set(run.group.entries.map((e) => e.price))];
+    // Only services still on the menu: the server refuses to price a service
+    // that is turned off, and offering one made the whole save fail with
+    // "Couldn't save the holiday".
+    const activeIds = new Set(active.map((s) => s.id));
+    const entries = run.group.entries.filter((e) => activeIds.has(e.serviceId));
+    const shared = [...new Set(entries.map((e) => e.price))];
     setEditing(run.dates);
     setAdding(true);
     setDate("");
     setDateTo("");
     setDates(run.dates);
-    // One price box: prefilled when every service shares it. Mixed prices
-    // (set one service at a time in the service editor) leave it blank so a
-    // save cannot silently flatten them to one number.
-    setPrice(prices.length === 1 ? String(prices[0]) : "");
+    // Each service keeps its own price, so a holiday priced differently per
+    // service (Cut $60, Beard $30) opens as it is instead of with a blank box
+    // that refused to save until every service was flattened to one number.
+    setPrices(Object.fromEntries(entries.map((e) => [e.serviceId, String(e.price)])));
+    setPrice(shared.length === 1 ? String(shared[0]) : "");
     setName(names[run.dates[0]!] ?? "");
-    setPicked(new Set(run.group.entries.map((e) => e.serviceId)));
   }
 
   // The Special dates list asked for this tool: to add, or to change one of
@@ -186,10 +211,7 @@ export function HolidayPricing({
     else setAdding(true);
     // The form sits under this tool's own list, so on a phone it opened
     // below the screen. A tick later than the row's own move, so this wins.
-    const timer = setTimeout(() => {
-      document.getElementById("holiday-form")?.scrollIntoView?.({ block: "start" });
-    }, 0);
-    return () => clearTimeout(timer);
+    showForm();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked]);
 
@@ -239,33 +261,40 @@ export function HolidayPricing({
       toast("Pick a date", "error");
       return;
     }
-    // Same parser as every other price box in the app, so "$75" pasted off a
-    // price list works here too and a negative is refused with the same words.
-    const parsed = parsePrice(price);
-    if (!parsed.ok) {
-      toast(parsed.error, "error");
-      return;
-    }
-    if (parsed.value === null) {
-      // Blank is "inherit" on an override field, but a holiday IS the override
-      // - there is nothing to inherit, so it has to be a number.
-      toast("Set the price for that day", "error");
-      return;
-    }
-    const value = parsed.value;
     if (picked.size === 0) {
       toast("Choose at least one service", "error");
       return;
     }
+    // Same parser as every other price box in the app, so "$75" pasted off a
+    // price list works here too and a negative is refused with the same words.
+    const values: Record<string, number> = {};
+    for (const s of active) {
+      if (!(s.id in prices)) continue;
+      const parsed = parsePrice(prices[s.id]!);
+      if (!parsed.ok) {
+        toast(`${s.name}: ${parsed.error}`, "error");
+        return;
+      }
+      if (parsed.value === null) {
+        // Blank is "inherit" on an override field, but a holiday IS the
+        // override - there is nothing to inherit, so it has to be a number.
+        toast(`Set a price for ${s.name} those days`, "error");
+        return;
+      }
+      values[s.id] = parsed.value;
+    }
+    const distinct = [...new Set(Object.values(values))];
     start(async () => {
       // ONE call, one transaction: the old dates (when editing) come off every
       // service, the chosen dates go on the picked ones, and the name is set -
-      // or none of it happens.
+      // or none of it happens. One shared price goes in the original shape;
+      // only a save that really differs per service sends `prices`.
       const r = await saveHolidayAction({
         removeDates: editing ?? [],
         dates: chosen,
-        price: value,
-        serviceIds: [...picked],
+        ...(distinct.length === 1
+          ? { price: distinct[0]!, serviceIds: Object.keys(values) }
+          : { prices: values }),
         name: name.trim(),
       });
       if (r.ok) {
@@ -377,9 +406,12 @@ export function HolidayPricing({
                   )}
                   <button
                     type="button"
-                    onClick={() => beginEdit(run)}
+                    onClick={() => {
+                      beginEdit(run);
+                      showForm();
+                    }}
                     disabled={pending}
-                    className="rounded px-1.5 py-1 text-xs text-gold transition-colors hover:underline disabled:opacity-50"
+                    className="min-h-[44px] rounded px-2 text-xs font-medium text-gold transition-colors hover:underline disabled:opacity-50"
                     aria-label={`Edit holiday on ${label}`}
                   >
                     Edit
@@ -388,7 +420,7 @@ export function HolidayPricing({
                     type="button"
                     onClick={() => clearDates(run.dates, holidayName ?? label)}
                     disabled={pending}
-                    className="rounded px-1.5 py-1 text-xs text-muted transition-colors hover:text-danger-soft disabled:opacity-50"
+                    className="min-h-[44px] rounded px-2 text-xs text-muted transition-colors hover:text-danger-soft disabled:opacity-50"
                     aria-label={`Remove holiday pricing on ${label}`}
                   >
                     Remove
@@ -463,14 +495,6 @@ export function HolidayPricing({
                 </button>
               </span>
             </label>
-            <MoneyField
-              label="Price those days"
-              value={price}
-              onChange={setPrice}
-              placeholder="75"
-              className="w-32"
-              inputClassName="rounded-lg py-1.5 text-xs"
-            />
           </div>
           {dates.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -504,47 +528,81 @@ export function HolidayPricing({
             </div>
           )}
 
-          <p className="mt-3 text-[11px] text-muted">Applies to</p>
-          <div className="mt-1 flex flex-wrap gap-1.5">
+          <div className="mt-3 flex flex-wrap items-end justify-between gap-2">
+            <p className="text-[11px] text-muted">Tap a service to add it, then set its price those days</p>
+            {/* One tap for the common "the whole day is dearer" case. */}
+            <button
+              type="button"
+              onClick={() =>
+                setPrices((cur) =>
+                  Object.keys(cur).length === active.length
+                    ? {}
+                    : Object.fromEntries(active.map((s) => [s.id, cur[s.id] ?? price])),
+                )
+              }
+              className="min-h-[44px] text-[11px] text-muted underline transition-colors hover:text-gold"
+            >
+              {picked.size === active.length ? "Clear all" : "Select every service"}
+            </button>
+          </div>
+          <ul className="mt-1 divide-y divide-subtle overflow-hidden rounded-xl border border-subtle bg-charcoal-800/40">
             {active.map((s) => {
               const on = picked.has(s.id);
               return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => toggle(s.id)}
-                  aria-pressed={on}
-                  className={cn(
-                    "rounded-md border px-2.5 py-1 text-[11px] transition-colors",
-                    on
-                      ? "border-gold/60 bg-gold/15 text-gold"
-                      : "border-subtle text-muted hover:text-offwhite",
-                  )}
-                >
-                  {s.name}
-                  {s.price !== null && (
-                    <span className="ml-1 opacity-60">
-                      ${Number(s.price).toFixed(0)}
+                <li key={s.id} className="flex min-h-[52px] items-center gap-2 px-2.5 py-1.5">
+                  <button
+                    type="button"
+                    onClick={() => toggle(s.id)}
+                    aria-pressed={on}
+                    className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2.5 text-left"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[11px]",
+                        on ? "border-gold bg-gold/20 text-gold" : "border-subtle",
+                      )}
+                    >
+                      {on ? "✓" : ""}
                     </span>
+                    <span className="min-w-0">
+                      <span className={cn("block truncate text-sm", on ? "text-offwhite" : "text-muted")}>
+                        {s.name}
+                      </span>
+                      {s.price !== null && (
+                        <span className="block text-[11px] text-muted">
+                          Usually ${Number(s.price).toFixed(0)}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                  {on && (
+                    <MoneyField
+                      label={`${s.name} price those days`}
+                      srOnlyLabel
+                      value={prices[s.id] ?? ""}
+                      onChange={(v) => setPrices((cur) => ({ ...cur, [s.id]: v }))}
+                      placeholder={s.price !== null ? String(Number(s.price).toFixed(0)) : "75"}
+                      className="w-28 shrink-0"
+                      inputClassName="rounded-lg py-1.5 text-sm"
+                    />
                   )}
-                </button>
+                </li>
               );
             })}
-          </div>
-          {/* One tap for the common "the whole day is dearer" case. */}
-          <button
-            type="button"
-            onClick={() =>
-              setPicked((cur) =>
-                cur.size === active.length
-                  ? new Set()
-                  : new Set(active.map((s) => s.id)),
-              )
-            }
-            className="mt-2 text-[11px] text-muted underline transition-colors hover:text-gold"
-          >
-            {picked.size === active.length ? "Clear all" : "Select every service"}
-          </button>
+          </ul>
+          {picked.size > 1 && (
+            <div className="mt-2 flex items-end gap-2">
+              <MoneyField
+                label="Same price for every checked service"
+                value={price}
+                onChange={setEvery}
+                placeholder="75"
+                className="w-32"
+                inputClassName="rounded-lg py-1.5 text-xs"
+              />
+            </div>
+          )}
 
           <div className="mt-3 flex gap-2">
             <button
@@ -569,7 +627,9 @@ export function HolidayPricing({
             <button
               type="button"
               onClick={() => {
-                const p = parsePrice(price);
+                // The one price the checked services share, if they do.
+                const typed = [...new Set(Object.values(prices))];
+                const p = parsePrice(typed.length === 1 ? typed[0]! : price);
                 onOpenLiveView([singleDate], name.trim() || undefined, p.ok ? p.value : null);
               }}
               className="mt-3 min-h-[44px] rounded-lg border border-gold/40 px-3 text-xs font-medium text-gold transition-colors hover:bg-gold/10"

@@ -2794,6 +2794,8 @@ export async function saveHolidayAction(input: {
   dates?: string[];
   price?: number;
   serviceIds?: string[];
+  /** Each service its own price those days (id -> dollars). */
+  prices?: Record<string, number>;
   name?: string;
 }): Promise<Result> {
   return done(await apiSend("PUT", "/api/booking/holidays", input));

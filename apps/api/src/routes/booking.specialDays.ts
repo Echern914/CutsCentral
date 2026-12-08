@@ -40,17 +40,29 @@ const holidaySchema = z
     // The dates this save takes OFF every service (an edit's old dates, or a
     // removal). Applied first, so an edit that keeps a date simply re-prices it.
     removeDates: z.array(DAY_KEY).max(MAX_DATES_PER_SERVICE).default([]),
-    // The dates priced by this save, on exactly `serviceIds`, at `price`.
+    // The dates priced by this save: on `serviceIds` at `price`, and on each
+    // service in `prices` at its own price.
     dates: z.array(DAY_KEY).max(MAX_DATES_PER_SERVICE).default([]),
     price: z.number().min(0).max(100000).optional(),
     serviceIds: z.array(z.string().min(1)).max(200).default([]),
+    // Each service its OWN price those days (Eric: "if i want to change
+    // multiple prices it would be easier to tap the service and edit the
+    // price"). A service in both lists takes its price from here.
+    prices: z.record(z.string().min(1), z.number().min(0).max(100000)).optional(),
     name: z.string().trim().max(MAX_HOLIDAY_NAME).optional().or(z.literal("")),
   })
   .strict()
-  .refine((d) => d.dates.length === 0 || (d.price !== undefined && d.serviceIds.length > 0), {
-    message: "Pricing a date needs a price and at least one service",
-    path: ["dates"],
-  })
+  .refine((d) => Object.keys(d.prices ?? {}).length <= 200, { message: "too many services", path: ["prices"] })
+  .refine(
+    (d) =>
+      d.dates.length === 0 ||
+      (d.serviceIds.length + Object.keys(d.prices ?? {}).length > 0 &&
+        d.serviceIds.every((id) => d.price !== undefined || d.prices?.[id] !== undefined)),
+    {
+      message: "Pricing a date needs a price on at least one service",
+      path: ["dates"],
+    },
+  )
   .refine((d) => d.dates.length > 0 || d.removeDates.length > 0, { message: "nothing to change" });
 
 const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM");
@@ -240,7 +252,10 @@ export function registerSpecialDayRoutes(router: Router): void {
     }
     const d = parsed.data;
     const shopId = req.shop!.id;
-    const picked = new Set(d.serviceIds);
+    // Every service this save prices, with its price those days.
+    const priceFor = new Map<string, number>(d.serviceIds.map((id) => [id, d.price!]));
+    for (const [id, p] of Object.entries(d.prices ?? {})) priceFor.set(id, p);
+    const picked = new Set(priceFor.keys());
     type Outcome = { ok: true; services: number } | { ok: false; error: string; status: number };
     const outcome: Outcome = await runWithShop(shopId, async (tx) => {
       const services = await tx.service.findMany({
@@ -256,7 +271,7 @@ export function registerSpecialDayRoutes(router: Router): void {
         const before = parseDateOverrides(s.dateOverrides);
         const next = { ...before };
         for (const k of d.removeDates) delete next[k];
-        if (picked.has(s.id)) for (const k of d.dates) next[k] = d.price!;
+        if (picked.has(s.id)) for (const k of d.dates) next[k] = priceFor.get(s.id)!;
         if (JSON.stringify(next) === JSON.stringify(before)) continue;
         if (Object.keys(next).length > MAX_DATES_PER_SERVICE) {
           return { ok: false, error: "too_many_dates", status: 400 };
