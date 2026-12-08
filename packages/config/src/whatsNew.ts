@@ -36,6 +36,16 @@ export interface WhatsNewEntry {
 /** Newest first. New entries go at the TOP. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-08-holiday-price-per-service",
+    date: "2026-12-08",
+    kind: "fix",
+    title: "Holiday pricing: Edit works, and a price per service",
+    body:
+      "Edit on a holiday opens it with every service's own price, and saves even when the services cost different " +
+      "amounts. Tap a service to add it and type its price, or use one price for all of them. " +
+      "Find it under Services, Special dates, Holiday pricing.",
+  },
+  {
     id: "2026-12-02-tours-finish",
     date: "2026-12-02",
     kind: "fix",

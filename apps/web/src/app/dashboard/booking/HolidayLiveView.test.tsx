@@ -52,7 +52,8 @@ describe("Holiday pricing: Open live view", () => {
     expect(screen.queryByRole("button", formButton)).toBeNull();
     fireEvent.change(screen.getByLabelText("First day"), { target: { value: "2026-12-24" } });
     fireEvent.change(screen.getByPlaceholderText("Thanksgiving"), { target: { value: "Christmas Eve" } });
-    fireEvent.change(screen.getByLabelText("Price those days"), { target: { value: "90" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Cut/ }));
+    fireEvent.change(screen.getByLabelText("Cut price those days"), { target: { value: "90" } });
     fireEvent.click(screen.getByRole("button", formButton));
     expect(onOpenLiveView).toHaveBeenCalledWith(["2026-12-24"], "Christmas Eve", 90);
 

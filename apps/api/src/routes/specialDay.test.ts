@@ -415,6 +415,35 @@ describe("named holidays, saved in one transaction", () => {
     expect(s.cut.dateOverrides).toEqual({ [d2]: 90 });
   });
 
+  it("each service can carry its own price those days", async () => {
+    const res = await dash("put", "/holidays").send({
+      removeDates: [d2],
+      dates: [d2],
+      prices: { [cutId]: 80, [beardId]: 35 },
+      name: "Black Friday",
+    });
+    expect(res.status).toBe(200);
+    const s = await services();
+    expect(s.cut.dateOverrides).toEqual({ [d2]: 80 });
+    expect(s.beard.dateOverrides).toEqual({ [d2]: 35 });
+    expect(s.names).toEqual({ [d2]: "Black Friday" });
+  });
+
+  it("a per-service save naming a service that isn't the shop's changes nothing", async () => {
+    const res = await dash("put", "/holidays").send({
+      removeDates: [d2],
+      dates: [d2],
+      prices: { [cutId]: 10, "not-a-service": 10 },
+    });
+    expect(res.status).toBe(400);
+    expect((await services()).cut.dateOverrides).toEqual({ [d2]: 80 });
+  });
+
+  it("refuses a service listed without any price", async () => {
+    const res = await dash("put", "/holidays").send({ dates: [d1], serviceIds: [cutId], prices: { [beardId]: 30 } });
+    expect(res.status).toBe(400);
+  });
+
   it("remove clears the prices and the name", async () => {
     expect((await dash("put", "/holidays").send({ removeDates: [d2] })).status).toBe(200);
     const s = await services();
