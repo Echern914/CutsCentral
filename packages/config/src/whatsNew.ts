@@ -36,6 +36,16 @@ export interface WhatsNewEntry {
 /** Newest first. New entries go at the TOP. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-09-own-domain-typo-lands-on-page",
+    date: "2026-12-09",
+    kind: "fix",
+    title: "Your own domain never shows a dead page",
+    body:
+      "If a client opens your own domain with anything extra after the .com (a typo, an old link, your name added " +
+      "on the end), they now land on your page instead of a \"That page doesn't exist\" screen. " +
+      "Bookings and links that already worked are unchanged.",
+  },
+  {
     id: "2026-12-08-holiday-price-per-service",
     date: "2026-12-08",
     kind: "fix",

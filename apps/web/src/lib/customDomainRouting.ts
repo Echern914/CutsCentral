@@ -78,9 +78,63 @@ export type CustomDomainRoute =
    */
   | { kind: "served"; path: string }
   /** Not a page of the shop's: the platform, same path and query. */
-  | { kind: "platform" };
+  | { kind: "platform" }
+  /**
+   * An address nothing answers - not the shop's, not ChairBack's: the shop's
+   * own page, at the domain's root (the query rides along).
+   */
+  | { kind: "home" };
 
 const PLATFORM: CustomDomainRoute = { kind: "platform" };
+const HOME: CustomDomainRoute = { kind: "home" };
+
+/**
+ * The first path segment of every page getchairback.com itself answers
+ * (apps/web/src/app, route groups opened; customDomainRouting.test.ts checks
+ * this list against that folder, so a new page cannot be forgotten here).
+ *
+ * 🔴 WHY THIS LIST EXISTS. Everything a shop's domain did not serve used to go
+ * to getchairback.com at the same path, where an address nobody answers is a
+ * 404. A bio link typed as drickcuttinup.com/drickcuttinup, or any typo after
+ * the .com, showed the shop's clients "That page doesn't exist" (2026-12-09,
+ * Drick: "for some people it does work and others it does not"). Now only a
+ * real ChairBack page leaves the domain; any other address lands on the shop.
+ */
+export const PLATFORM_SECTIONS: ReadonlySet<string> = new Set([
+  // The app-link and payment-domain files (apple-app-site-association):
+  // what iOS and Apple Pay fetch must reach the real file.
+  ".well-known",
+  "accessibility",
+  "admin",
+  "affiliate-terms",
+  "app-auth",
+  "auth",
+  "book",
+  "confirm-email",
+  "dashboard",
+  "demo",
+  "for",
+  "forgot-password",
+  "join",
+  "kiosk",
+  "line",
+  "login",
+  "mcp",
+  "my-rewards",
+  "onboarding",
+  "pricing",
+  "privacy",
+  "r",
+  "reset-password",
+  "s",
+  "signup",
+  "sms",
+  "sms-consent",
+  "support",
+  "team",
+  "terms",
+  "waitlist",
+]);
 const shop = (page: DomainShopPage): CustomDomainRoute => ({ kind: "shop", page });
 const served = (path: string): CustomDomainRoute => ({ kind: "served", path });
 
@@ -116,14 +170,14 @@ export function customDomainRoute(pathname: string): CustomDomainRoute {
     if (second === "manage") {
       if (n === 3) return served(`/book/manage/${parts[2]}`);
       if (n === 4 && fourth === "wallet-pass") return served(`/book/manage/${parts[2]}/wallet-pass`);
-      return PLATFORM;
+      return HOME;
     }
     // /book/group/<token>: a booked party (a shop slug is never "group").
-    if (second === "group") return n === 3 ? served(`/book/group/${parts[2]}`) : PLATFORM;
+    if (second === "group") return n === 3 ? served(`/book/group/${parts[2]}`) : HOME;
     if (n === 2) return shop("/book");
     const sub = third ? BOOK_SUBPAGES.get(third) : undefined;
     if (n === 3 && sub) return shop(sub);
-    return PLATFORM;
+    return HOME;
   }
 
   if (first === "r" && n >= 2) {
@@ -131,13 +185,17 @@ export function customDomainRoute(pathname: string): CustomDomainRoute {
     if (n === 2) return served(card);
     if (n === 3 && REWARDS_SUBPATHS.has(third!)) return served(`${card}/${third}`);
     if (n === 4 && third === "push" && REWARDS_PUSH_PATHS.has(fourth!)) return served(`${card}/push/${fourth}`);
-    return PLATFORM;
+    return HOME;
   }
 
   // Finding your rewards: the code goes by email, then the card opens here.
   if (first === "my-rewards" && n === 1) return served("/my-rewards");
 
-  return PLATFORM;
+  // /r, /s/<slug>/more, /my-rewards/more: the shop's own sections, missed.
+  if (first === "r" || first === "s" || first === "my-rewards") return HOME;
+  // A real ChairBack page goes there; any other address is a typo or an old
+  // link, and the visitor came to this shop.
+  return PLATFORM_SECTIONS.has(first!) ? PLATFORM : HOME;
 }
 
 /**
@@ -157,5 +215,5 @@ export function linkOnThisSite(url: string, currentHost: string): string {
   }
   if (u.origin !== PLATFORM_ORIGIN) return url;
   const route = customDomainRoute(u.pathname);
-  return route.kind === "platform" ? url : `${u.pathname}${u.search}${u.hash}`;
+  return route.kind === "shop" || route.kind === "served" ? `${u.pathname}${u.search}${u.hash}` : url;
 }
