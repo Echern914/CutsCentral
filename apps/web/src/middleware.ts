@@ -157,7 +157,10 @@ function gateResponse(req: NextRequest, pathname: string): NextResponse {
  *  - a page a token opens (manage a booking, a rewards card) and finding your
  *    rewards -> served ON the domain at their own path; the page shows a
  *    token's shop here only if it owns the domain;
- *  - everything else -> the platform, same path and query.
+ *  - a real ChairBack page (sign-in, the dashboard, privacy...) -> the
+ *    platform, same path and query;
+ *  - any other address (a typo after the .com, an old link) -> the shop's own
+ *    page at the domain's root, never ChairBack's 404.
  *
  * The visitor's query rides along on every one of them: an Instagram bio link
  * arrives with utm_* and fbclid, the only record of where the visit came from.
@@ -194,6 +197,13 @@ function customDomainResponse(req: NextRequest, rawHost: string): NextResponse {
     const url = req.nextUrl.clone();
     url.pathname = route.path;
     return NextResponse.rewrite(url, { request: { headers } });
+  }
+
+  // An address nobody answers (a typo after the .com, an old link): the shop's
+  // own page, on this domain, rather than ChairBack's 404. Temporary, like the
+  // one below, so a page added here later is never hidden behind a cached hop.
+  if (route.kind === "home") {
+    return NextResponse.redirect(`https://${host}/${search}`, 307);
   }
 
   // Not a page on this domain - it ends on getchairback.com. 🔴 A browser

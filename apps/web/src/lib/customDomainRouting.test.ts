@@ -1,5 +1,7 @@
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { customDomainRoute, linkOnThisSite, type CustomDomainRoute } from "./customDomainRouting";
+import { PLATFORM_SECTIONS, customDomainRoute, linkOnThisSite, type CustomDomainRoute } from "./customDomainRouting";
 
 /**
  * Where a path on a shop's own domain is served. The shop itself is never
@@ -10,6 +12,7 @@ import { customDomainRoute, linkOnThisSite, type CustomDomainRoute } from "./cus
 const shop = (page: string): CustomDomainRoute => ({ kind: "shop", page } as CustomDomainRoute);
 const served = (path: string): CustomDomainRoute => ({ kind: "served", path });
 const platform: CustomDomainRoute = { kind: "platform" };
+const home: CustomDomainRoute = { kind: "home" };
 
 describe("customDomainRoute", () => {
   const cases: [string, CustomDomainRoute][] = [
@@ -44,18 +47,34 @@ describe("customDomainRoute", () => {
     ["/privacy", platform],
     ["/terms", platform],
     ["/waitlist/offer/tok", platform],
-    // Nothing else is a page of the domain's.
-    ["/book/manage", platform],
-    ["/book/manage/tok/elsewhere", platform],
-    ["/book/group/tok/extra", platform],
-    ["/book/studio-one/somewhere", platform],
-    ["/book/studio-one/constructor", platform],
-    ["/book/studio-one/group/extra", platform],
-    ["/r", platform],
-    ["/r/magic/elsewhere", platform],
-    ["/r/magic/push/elsewhere", platform],
-    ["/my-rewards/extra", platform],
-    ["/s/studio-one/extra", platform],
+    // 🔴 An address nobody answers lands on the shop, never on ChairBack's
+    // 404 (Drick, 2026-12-09: a bio link "works for some people and not
+    // others"). A typo after the .com, the slug pasted after the domain, an
+    // old link - the visitor came for this shop.
+    ["/drickcuttinup", home],
+    ["/studio-one", home],
+    ["/links", home],
+    ["/bio", home],
+    ["/instagram/whatever", home],
+    // ...and a miss inside the shop's own sections, which 404s on the
+    // platform too.
+    ["/book/manage", home],
+    ["/book/manage/tok/elsewhere", home],
+    ["/book/group/tok/extra", home],
+    ["/book/studio-one/somewhere", home],
+    ["/book/studio-one/constructor", home],
+    ["/book/studio-one/group/extra", home],
+    ["/r", home],
+    ["/r/magic/elsewhere", home],
+    ["/r/magic/push/elsewhere", home],
+    ["/my-rewards/extra", home],
+    ["/s/studio-one/extra", home],
+    // Every other real ChairBack page still goes there.
+    ["/pricing", platform],
+    ["/support/anything", platform],
+    ["/team/join/tok", platform],
+    ["/auth/mobile/callback", platform],
+    ["/.well-known/apple-app-site-association", platform],
   ];
   it.each(cases)("%s", (path, route) => {
     expect(customDomainRoute(path)).toEqual(route);
@@ -67,6 +86,27 @@ describe("customDomainRoute", () => {
     expect(customDomainRoute("/s/some-other-shop")).toEqual(customDomainRoute("/"));
     expect(customDomainRoute("/book/some-other-shop")).toEqual(customDomainRoute("/book"));
     expect(customDomainRoute("/book/some-other-shop/group")).toEqual(customDomainRoute("/book/studio-one/group"));
+  });
+});
+
+describe("PLATFORM_SECTIONS: the pages getchairback.com answers", () => {
+  it("🔴 lists every top-level page in the app - a page missing here would be hidden on a shop's domain", () => {
+    // Read from the app folder itself, route groups "(auth)" opened, so adding
+    // a page without adding it here fails this test instead of sending that
+    // page's visitors on a shop's domain to the shop.
+    const app = join(__dirname, "../app");
+    const dirs = (path: string) =>
+      readdirSync(path, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+    const top = new Set<string>();
+    for (const name of dirs(app)) {
+      if (name.startsWith("(") && name.endsWith(")")) for (const inner of dirs(join(app, name))) top.add(inner);
+      else top.add(name);
+    }
+    // Not addresses a visitor types: the domain's own internal route, and
+    // /api, which never reaches the middleware.
+    top.delete("custom-domain");
+    top.delete("api");
+    expect([...PLATFORM_SECTIONS].sort()).toEqual([...top].sort());
   });
 });
 

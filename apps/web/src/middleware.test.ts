@@ -189,6 +189,26 @@ describe("a shop's own domain: everything else", () => {
     expect(middleware(request("https://studioone.com/privacy")).status).toBe(307);
   });
 
+  it("🔴 an address nobody answers goes to the shop's own page, not ChairBack's 404", () => {
+    // Drick, 2026-12-09: a bio link with anything after the .com ended on
+    // getchairback.com's "That page doesn't exist". The query (utm_*, fbclid)
+    // rides along, and it is a temporary hop.
+    const cases: [string, string][] = [
+      ["https://studioone.com/studioone", "https://studioone.com/"],
+      [`https://studioone.com/links?${IG}`, `https://studioone.com/?${IG}`],
+      ["https://studioone.com/book/studio-one/nope", "https://studioone.com/"],
+    ];
+    for (const [from, to] of cases) {
+      const res = middleware(request(from));
+      expect(res.status, from).toBe(307);
+      expect(res.headers.get("location"), from).toBe(to);
+    }
+    // The same for the router's own fetch: it stays on this origin, so no CSP
+    // trouble - and never the 204 meant for a cross-origin hop.
+    const fetched = middleware(request("https://studioone.com/studioone", { "sec-fetch-dest": "empty" }));
+    expect(fetched.headers.get("location")).toBe("https://studioone.com/");
+  });
+
   it("🔴 never renders sign-in on a shop's domain - sign-in and gated paths go to the platform", () => {
     for (const path of ["/dashboard", "/login"]) {
       const res = middleware(request(`https://studioone.com${path}`));
