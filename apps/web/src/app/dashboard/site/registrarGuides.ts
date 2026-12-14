@@ -178,6 +178,40 @@ export const REGISTRAR_GUIDES: readonly RegistrarGuide[] = [
   },
 ];
 
+/**
+ * Step 1 of the card, for an owner with no domain yet: a domain search at a
+ * few companies, already filled in with a name built from the shop's handle.
+ * Their own public search pages - nothing here buys anything or passes them
+ * any of the shop's data beyond the name typed into the search.
+ */
+export const BUY_PLACES: readonly { id: RegistrarId; name: string; search: (domain: string) => string }[] = [
+  {
+    id: "godaddy",
+    name: "GoDaddy",
+    search: (d) => `https://www.godaddy.com/domainsearch/find?domainToCheck=${encodeURIComponent(d)}`,
+  },
+  {
+    id: "namecheap",
+    name: "Namecheap",
+    search: (d) => `https://www.namecheap.com/domains/registration/results/?domain=${encodeURIComponent(d)}`,
+  },
+  {
+    id: "porkbun",
+    name: "Porkbun",
+    search: (d) => `https://porkbun.com/checkout/search?q=${encodeURIComponent(d)}`,
+  },
+];
+
+/**
+ * A domain to suggest from the shop's handle: "drick-cuttinup" ->
+ * "drickcuttinup.com". Hyphens are dropped - a name said out loud has none -
+ * and anything that is not a letter or digit goes. Null when nothing is left.
+ */
+export function suggestedDomain(slug: string | null | undefined): string | null {
+  const base = (slug ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 60);
+  return base ? `${base}.com` : null;
+}
+
 /** Advice that holds at every company, shown under whichever guide is open. */
 export const EVERYWHERE: readonly string[] = [
   "Leave MX records alone, and any TXT record starting v=spf1 - those are your email.",

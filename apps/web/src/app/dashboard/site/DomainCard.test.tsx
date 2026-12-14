@@ -1,9 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ToastProvider } from "@/components/ui/Toast";
-import { DomainCard } from "./DomainCard";
-import type { DomainStatus } from "./domainActions";
+import { AUTO_CHECK_MS, AUTO_CHECK_TRIES, DomainCard } from "./DomainCard";
+import { verifyDomainAction, type DomainStatus } from "./domainActions";
 
 vi.mock("./domainActions", () => ({
   connectDomainAction: vi.fn(),
@@ -166,71 +166,107 @@ describe("verified", () => {
     expect(screen.queryByTestId("domain-links-note")).toBeNull();
   });
 
-  it("offers no step-by-step guide - there is nothing left to do", () => {
+  it("shows no steps once connected - there is nothing left to do", () => {
     mount(status({ domain: "example.com", records, verifiedAt: new Date().toISOString() }));
-    expect(screen.queryByRole("button", { name: /Step-by-step/i })).toBeNull();
+    expect(screen.queryByRole("region", { name: /Step 3/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Namecheap" })).toBeNull();
   });
 });
 
 /**
- * The step-by-step guide. What it must get right is the thing the owner
- * cannot check for themselves: what to type in THAT company's Name field.
+ * The guide is the card now (Eric, 2026-12-14: "guide them through the step by
+ * step process and how to do it very fast and easily"). What it must get
+ * right is the thing the owner cannot check for themselves: what to type in
+ * THAT company's Name field.
  */
-describe("step-by-step guide", () => {
-  const openGuide = async () => {
+describe("the four steps", () => {
+  const pickCompany = async (name: string) => {
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /Step-by-step/i }));
+    await user.click(screen.getByRole("button", { name }));
     return user;
   };
-  /** The guide's own records table - the card has one too, so scope to the dialog. */
-  const guideRow = (type: string) =>
-    within(screen.getByRole("dialog")).getByText(type, { selector: "td" }).closest("tr")!;
+  const row = (type: string) => screen.getByText(type, { selector: "td" }).closest("tr")!;
 
-  it("sits beside Connect before a domain is connected, and says the records come after", async () => {
+  beforeEach(() => window.localStorage.clear());
+
+  it("step 1 searches for a domain built from the shop's handle, at three companies", () => {
+    render(
+      <ToastProvider>
+        <DomainCard initial={status()} suggestion="drick-cuttinup" />
+      </ToastProvider>,
+    );
+    const link = screen.getByRole("link", { name: "Find drickcuttinup.com on Namecheap" });
+    expect(link.getAttribute("href")).toBe(
+      "https://www.namecheap.com/domains/registration/results/?domain=drickcuttinup.com",
+    );
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(screen.getByRole("link", { name: /on GoDaddy/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /on Porkbun/ })).toBeTruthy();
+    // The Connect box suggests the same name.
+    expect(screen.getByLabelText("Your domain").getAttribute("placeholder")).toBe("drickcuttinup.com");
+  });
+
+  it("every step is on the card, numbered, before a domain is connected", () => {
     mount(status());
-    const user = await openGuide();
-    const dialog = screen.getByRole("dialog");
-    // Nothing preselected: how to tell WHICH company comes first.
-    expect(within(dialog).getByText(/usually where you bought it/i)).toBeTruthy();
-    expect(within(dialog).queryByText(/What to enter at/i)).toBeNull();
+    for (const n of [1, 2, 3, 4]) expect(screen.getByRole("region", { name: new RegExp(`^Step ${n}:`) })).toBeTruthy();
+    expect(screen.getByText(/usually where you bought it/i)).toBeTruthy();
+  });
 
-    await user.click(within(dialog).getByRole("button", { name: "Namecheap" }));
-    expect(within(dialog).getByText(/Advanced DNS tab/i)).toBeTruthy();
-    expect(within(dialog).getByText(/appear here once you tap Connect/i)).toBeTruthy();
+  it("picking a company before Connect shows its clicks, and says the records come after", async () => {
+    mount(status());
+    await pickCompany("Namecheap");
+    expect(screen.getByText(/Advanced DNS tab/i)).toBeTruthy();
+    expect(screen.getByText(/appear here once you tap Connect/i)).toBeTruthy();
   });
 
   it("writes each record the way the chosen company wants it - Porkbun's root is BLANK", async () => {
     mount(status({ domain: "example.com", records }));
-    const user = await openGuide();
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Porkbun" }));
-
-    expect(within(guideRow("A")).getByText("leave blank")).toBeTruthy();
-    expect(within(guideRow("TXT")).getByText("leave blank")).toBeTruthy();
-    expect(within(guideRow("CNAME")).getByText("www")).toBeTruthy();
-    // The shop's own token, ready to copy.
-    expect(within(guideRow("TXT")).getByText("chairback-verify=tok123")).toBeTruthy();
+    await pickCompany("Porkbun");
+    expect(within(row("A")).getByText("leave blank")).toBeTruthy();
+    expect(within(row("TXT")).getByText("leave blank")).toBeTruthy();
+    expect(within(row("CNAME")).getByText("www")).toBeTruthy();
+    expect(within(row("TXT")).getByText("chairback-verify=tok123")).toBeTruthy();
     // Porkbun calls the field Host.
-    expect(within(screen.getByRole("dialog")).getByRole("columnheader", { name: "Host" })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "Host" })).toBeTruthy();
   });
 
   it("GoDaddy writes the root as @ and warns about forwarding", async () => {
     mount(status({ domain: "example.com", records }));
-    const user = await openGuide();
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "GoDaddy" }));
-    expect(within(guideRow("TXT")).getByText("@")).toBeTruthy();
-    expect(within(screen.getByRole("dialog")).getByText(/Forwarding turned on/i)).toBeTruthy();
+    await pickCompany("GoDaddy");
+    expect(within(row("TXT")).getByText("@")).toBeTruthy();
+    expect(screen.getByText(/Forwarding turned on/i)).toBeTruthy();
   });
 
   it("🔴 Cloudflare marks the A and the CNAME DNS only - and not the TXT", async () => {
     mount(status({ domain: "example.com", records }));
-    const user = await openGuide();
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cloudflare" }));
-    expect(within(guideRow("A")).getByText(/DNS only/)).toBeTruthy();
-    expect(within(guideRow("CNAME")).getByText(/DNS only/)).toBeTruthy();
-    expect(within(guideRow("TXT")).queryByText(/DNS only/)).toBeNull();
+    await pickCompany("Cloudflare");
+    expect(within(row("A")).getByText(/DNS only/)).toBeTruthy();
+    expect(within(row("CNAME")).getByText(/DNS only/)).toBeTruthy();
+    expect(within(row("TXT")).queryByText(/DNS only/)).toBeNull();
   });
 
-  it("🔴 Vercel's own challenge row is shown RELATIVE in both tables - never doubled by the registrar", async () => {
+  it("remembers the company picked, so a barber who comes back opens on it", async () => {
+    const first = mount(status({ domain: "example.com", records }));
+    await pickCompany("Namecheap");
+    first.unmount();
+    mount(status({ domain: "example.com", records }));
+    expect(screen.getByRole("button", { name: "Namecheap" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText(/Advanced DNS tab/i)).toBeTruthy();
+  });
+
+  it("each value has its own Copy button, and it copies exactly that value", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    mount(status({ domain: "example.com", records }));
+    const user = userEvent.setup();
+    // userEvent installs its own clipboard; put ours back over it.
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await user.click(screen.getByRole("button", { name: "Copy the TXT value" }));
+    expect(writeText).toHaveBeenCalledWith("chairback-verify=tok123");
+    expect(await screen.findByText("Copied")).toBeTruthy();
+  });
+
+  it("🔴 Vercel's own challenge row is shown RELATIVE - never doubled by the registrar", async () => {
     mount(
       status({
         domain: "example.com",
@@ -242,12 +278,69 @@ describe("step-by-step guide", () => {
         },
       }),
     );
-    // The card's own table.
     expect(screen.getByText("_vercel")).toBeTruthy();
     expect(screen.queryByText("_vercel.example.com")).toBeNull();
-    // And the guide's.
-    const user = await openGuide();
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Namecheap" }));
-    expect(within(screen.getByRole("dialog")).getByText("_vercel")).toBeTruthy();
+    await pickCompany("Namecheap");
+    expect(screen.getByText("_vercel")).toBeTruthy();
+    expect(screen.getByText("Also required")).toBeTruthy();
+  });
+});
+
+describe("step 4 checks by itself", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("🔴 looks again every 30 seconds and turns Connected without a tap", async () => {
+    vi.useFakeTimers();
+    const verify = vi.mocked(verifyDomainAction);
+    verify.mockReset();
+    verify.mockResolvedValueOnce({ ok: true, status: status({ domain: "example.com", records }) });
+    verify.mockResolvedValueOnce({
+      ok: true,
+      status: status({ domain: "example.com", records, verifiedAt: new Date().toISOString() }),
+    });
+    mount(status({ domain: "example.com", records }));
+    expect(screen.getByText(/Checking every 30 seconds/i)).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AUTO_CHECK_MS);
+    });
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Not connected yet")).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AUTO_CHECK_MS);
+    });
+    expect(verify).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Connected")).toBeTruthy();
+
+    // Connected: it stops looking.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AUTO_CHECK_MS * 3);
+    });
+    expect(verify).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up after ten minutes rather than polling forever", async () => {
+    vi.useFakeTimers();
+    const verify = vi.mocked(verifyDomainAction);
+    verify.mockReset();
+    verify.mockResolvedValue({ ok: true, status: status({ domain: "example.com", records }) });
+    mount(status({ domain: "example.com", records }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AUTO_CHECK_MS * (AUTO_CHECK_TRIES + 5));
+    });
+    expect(verify).toHaveBeenCalledTimes(AUTO_CHECK_TRIES);
+    expect(screen.getByText(/Tap check again once your records are in/i)).toBeTruthy();
+  });
+
+  it("does not look before a domain is connected", async () => {
+    vi.useFakeTimers();
+    const verify = vi.mocked(verifyDomainAction);
+    verify.mockReset();
+    mount(status());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AUTO_CHECK_MS * 3);
+    });
+    expect(verify).not.toHaveBeenCalled();
   });
 });
