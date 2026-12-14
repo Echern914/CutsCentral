@@ -36,6 +36,16 @@ export interface WhatsNewEntry {
 /** Newest first. New entries go at the TOP. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-14-own-domain-step-by-step",
+    date: "2026-12-14",
+    kind: "feature",
+    title: "Your own domain, step by step",
+    body:
+      "Connecting your own domain is now four numbered steps on one card: find a domain, connect it, add three " +
+      "records (tap where you bought it and they are written that company's way, each with a Copy button), and " +
+      "the card checks every 30 seconds by itself until it says Connected.",
+  },
+  {
     id: "2026-12-09-own-domain-typo-lands-on-page",
     date: "2026-12-09",
     kind: "fix",

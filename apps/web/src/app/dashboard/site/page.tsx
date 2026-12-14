@@ -122,6 +122,7 @@ export default async function PageSettingsPage() {
           read failed or the feature seam is unset. */}
       <div className="mt-6 max-w-2xl">
         <DomainCard
+          suggestion={res.data.slug}
           initial={
             domainRes.ok && domainRes.data
               ? domainRes.data
