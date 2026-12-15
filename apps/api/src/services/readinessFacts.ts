@@ -192,7 +192,7 @@ export async function collectReadinessFacts(
           _count: { _all: true },
         }),
         tx.shopMember.findMany({
-          where: { shopId },
+          where: { shopId, mentorSince: null },
           select: { userId: true, staffId: true },
         }),
         tx.barberNotifyPref.findMany({

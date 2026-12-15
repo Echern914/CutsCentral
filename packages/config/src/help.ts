@@ -1203,11 +1203,22 @@ When the trial ends your shop stops taking bookings until you pick a plan, start
     q: "Can I pair a mentor with someone on my team?",
     a: "Yes, once two or more barbers are on your team. On Team, under Mentorship, pick the mentor and who they mentor, then tap Pair. You see who mentors whom, never what's shared between them.\n\nThe barber being mentored decides what their mentor sees — visits, revenue, clients and rating, all hidden to start and separate from what they share with you — on their Teams page, where the mentor gets a read-only view. Either of them, or you, can end it, and leaving the team ends it too. Photos and feedback on cuts stay in your team's own chat.",
     keywords: [
-      "mentor", "mentors", "mentorship", "mentoring", "how does mentorship work", "mentee", "apprentice", "coach a barber",
-      "pair a mentor", "teach a barber", "new barber", "my mentor",
+      "pair a mentor", "team mentor", "team mentorship", "mentor on my team", "pair mentors", "coach a barber on my team",
+      "new barber", "set up a mentor",
     ],
     category: "account",
     action: { label: "Open team", featureId: "team" },
+  },
+  {
+    id: "mentoring",
+    q: "How do I mentor a student, or let a mentor into my shop?",
+    a: "Open your dashboard, tap More, then Student mentoring.\n\nTo mentor someone: read and accept the mentor terms, then tap Make an invite link and send it to your student. Each link works once, for 7 days. When they accept, their shop shows up in your shop switcher under Students, with a banner so you always know whose shop you're in. You can see and change their calendar, clients, services, prices, hours and page. You can't touch their billing, payouts, payment settings or charges, add or remove people, or delete their shop.\n\nIf you're the student: open your mentor's link while you're signed in to your own shop. It shows exactly what they'll be able to do before you accept. You can remove a mentor any time on that same page, and their access ends straight away.\n\nMentoring is free. You and your student each keep your own ChairBack plan.",
+    keywords: [
+      "mentor", "mentors", "mentorship", "mentoring", "mentee", "apprentice", "student", "students",
+      "my mentor", "remove my mentor", "invite a student",
+    ],
+    category: "account",
+    action: { label: "Open Mentoring", featureId: "mentoring" },
   },
   {
     id: "team-schedules",

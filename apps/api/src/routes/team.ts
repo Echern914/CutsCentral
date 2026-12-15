@@ -91,8 +91,10 @@ teamRouter.get("/", async (req, res) => {
     // Plain prisma: ShopMember carries a tenant policy, but the joined User is
     // a NON-tenant table that returns NULL inside runWithShop (the documented
     // Shop/User RLS default-deny gotcha). The explicit shopId keeps it scoped.
+    // A MENTOR seat is not on the team: the student sees and ends it in
+    // Mentoring (routes/mentorship.ts), never here.
     prisma.shopMember.findMany({
-      where: { shopId },
+      where: { shopId, mentorSince: null },
       orderBy: { createdAt: "asc" },
       select: {
         id: true,
@@ -267,7 +269,7 @@ teamRouter.patch("/members/:id", requireOwner, async (req, res) => {
   }
   const shopId = req.shop!.id;
   const member = await prisma.shopMember.findFirst({
-    where: { id: req.params.id, shopId },
+    where: { id: req.params.id, shopId, mentorSince: null },
     // staffId: the chair they hold NOW, needed to release it when the link moves.
     select: { id: true, userId: true, role: true, staffId: true },
   });
@@ -445,7 +447,7 @@ teamRouter.put("/owner/staff", requireOwner, async (req, res) => {
 teamRouter.post("/members/:id/staff", requireOwner, async (req, res) => {
   const shopId = req.shop!.id;
   const member = await prisma.shopMember.findFirst({
-    where: { id: req.params.id, shopId },
+    where: { id: req.params.id, shopId, mentorSince: null },
     select: {
       id: true,
       userId: true,
@@ -515,7 +517,7 @@ teamRouter.post("/members/:id/staff", requireOwner, async (req, res) => {
 teamRouter.delete("/members/:id", requireOwner, async (req, res) => {
   const shopId = req.shop!.id;
   const member = await prisma.shopMember.findFirst({
-    where: { id: req.params.id, shopId },
+    where: { id: req.params.id, shopId, mentorSince: null },
     select: { id: true, userId: true, staffId: true },
   });
   if (!member) {

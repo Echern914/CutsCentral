@@ -952,7 +952,6 @@ export const FEATURE_INDEX: FeatureIndexEntry[] = [
       "booth rent",
       "team activity",
       "team totals",
-      "mentorship",
       "team schedules",
     ],
     description:
@@ -973,13 +972,35 @@ export const FEATURE_INDEX: FeatureIndexEntry[] = [
       "leave team",
       "what my shop sees",
       "share my numbers",
-      "my mentor",
       "my booth rent",
     ],
     description: "Link your business to a shop's team, and choose what they can see",
     href: "/dashboard/teams",
     category: "account",
     minRole: "OWNER",
+  },
+  {
+    // A mentor working INSIDE a student's shop, both sides consenting
+    // (routes/mentorship.ts). Not the team's numbers-only mentor pairing,
+    // which lives on the Team page.
+    id: "mentoring",
+    // Not plain "Mentoring": the generated "where do I find Mentoring" would
+    // contain the phrase "find me" and steal it from find-my-shop.
+    name: "Student mentoring",
+    synonyms: [
+      "mentor",
+      "mentorship",
+      "student",
+      "students",
+      "my mentor",
+      "remove my mentor",
+      "apprentice",
+    ],
+    description: "Mentor students in their own shops, or manage the mentors you've let in",
+    href: "/dashboard/mentoring",
+    category: "account",
+    minRole: "OWNER",
+    questions: ["how do I mentor a student"],
   },
   {
     id: "receptionist",

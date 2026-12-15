@@ -37,6 +37,9 @@ export const LOGIN_NEXT_ALLOWLIST = [
   // A shop's team link: an independent barber asking to join a team with
   // their own business.
   "/team/link",
+  // A mentor's invite link: the student signs in to their own shop, then reads
+  // and accepts. (Not on the signup list: a student needs a shop first.)
+  "/mentor/join",
   // The MCP consent screen. An assistant sends a barber here to approve access;
   // if they are not signed in the middleware bounces them to /login, and losing
   // this destination means they land on the dashboard with the authorization

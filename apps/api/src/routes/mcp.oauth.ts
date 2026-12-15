@@ -390,6 +390,10 @@ mcpOAuthRouter.post("/authorize/approve", oauthLimiter, requireUser, async (req,
     oauthError(res, 403, "access_denied", "this account does not belong to a shop");
     return;
   }
+  if (access.mentor) {
+    oauthError(res, 403, "access_denied", "a mentor can't connect an assistant to a student's shop");
+    return;
+  }
 
   // 🔴 THE PLAN GATE, AT THE DOOR. The connector is Premium / Premium AI, so an
   // ineligible shop cannot mint a grant at all - not merely fail on first use.

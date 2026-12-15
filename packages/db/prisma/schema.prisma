@@ -152,6 +152,12 @@ model User {
   // Shops this user can sign in to as staff (separate from `shops` above,
   // which is shops they OWN).
   shopMemberships     ShopMember[]
+  // MENTOR TERMS: when this person last accepted the mentor terms, and which
+  // version (config/mentorship.ts MENTORSHIP_TERMS_VERSION). Required before
+  // they can make a mentor invite link.
+  mentorTermsAcceptedAt DateTime?
+  mentorTermsVersion    String?
+  mentorInvites         MentorInvite[]
   notifyPrefs         BarberNotifyPref[]
   // "A customer reviewed you" - one durable row per channel, per review.
   reviewNotifications ReviewNotification[]
@@ -1110,6 +1116,14 @@ model ShopMember {
   // A BARBER seat may create offers only for these services, and only on its
   // own chair. Empty = it can't create offers (owners and managers always can).
   offerServiceIds String[] @default([])
+  // MENTOR SEAT (routes/mentorship.ts is the only writer). Non-null = this seat
+  // is a mentor's way into a STUDENT's shop, written when the student accepted.
+  // It acts as MANAGER everywhere, EXCEPT what auth/mentorGate.ts refuses:
+  // money (checkout, charges, refunds, payouts, payment settings), billing and
+  // people. Never shown on the Team page; only the student or the mentor ends it.
+  mentorSince        DateTime?
+  // The STUDENT terms version the shop owner accepted (config/mentorship.ts).
+  mentorTermsVersion String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -6666,4 +6680,23 @@ model AssistantConfirmation {
 
   @@index([shopId, actor, createdAt])
   @@index([expiresAt])
+}
+
+// A MENTOR'S ONE-TIME INVITE LINK. The mentor (who accepted the mentor terms)
+// makes it and sends it to one student; the student, signed in to their own
+// shop, reads exactly what the mentor can do and accepts - which writes the
+// mentor seat (ShopMember.mentorSince). Only the sha256 of the token is kept.
+// Belongs to a USER, not a shop, so it is default-deny under RLS like TeamLink.
+model MentorInvite {
+  id             String    @id @default(cuid())
+  mentorUserId   String
+  mentor         User      @relation(fields: [mentorUserId], references: [id], onDelete: Cascade)
+  tokenHash      String    @unique
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  acceptedShopId String?
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([mentorUserId])
 }

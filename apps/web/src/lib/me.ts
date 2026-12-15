@@ -22,7 +22,7 @@ export interface Me {
    * e.g. a barber with their own business who also works in someone's shop.
    * Optional so a web deploy ahead of the API just shows no teams.
    */
-  teams?: { id: string; name: string; role: "OWNER" | "MANAGER" | "BARBER" }[];
+  teams?: { id: string; name: string; role: "OWNER" | "MANAGER" | "BARBER"; mentor?: boolean }[];
   /** The shop the dashboard is currently acting on (the switcher's selection). */
   activeShopId: string | null;
   /** Name of the active shop. Set for MEMBERS too, who own no shop of their own. */
@@ -33,6 +33,12 @@ export interface Me {
    * deploy ahead of the API keeps the previous owner-only behavior.
    */
   shopRole?: "OWNER" | "MANAGER" | "BARBER" | null;
+  /**
+   * True while acting in a STUDENT's shop through a mentor seat: a manager
+   * there, except money, billing and people (the API walls those off). The
+   * dashboard shows the mentor banner. Optional: older API.
+   */
+  shopMentor?: boolean;
   /** The chair this member works, when their seat is linked to one. */
   staffId?: string | null;
   /** Whether the ACTIVE shop has rewards on - gates every rewards surface. */

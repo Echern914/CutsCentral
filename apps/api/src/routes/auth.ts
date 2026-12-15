@@ -254,12 +254,15 @@ authRouter.get("/me", requireUser, async (req, res) => {
   const seats = await prisma.shopMember.findMany({
     where: { userId: req.userId, shop: { ownerId: { not: req.userId } } },
     orderBy: { createdAt: "asc" },
-    select: { role: true, shop: { select: { id: true, name: true } } },
+    select: { role: true, mentorSince: true, shop: { select: { id: true, name: true } } },
   });
   const teams = seats.map((s) => ({
     id: s.shop.id,
     name: s.shop.name,
     role: effectiveSeatRole(s.role, false),
+    // A student's shop this person mentors: the switcher labels it "Student".
+    // Present only when true, so every other seat's entry is unchanged.
+    ...(s.mentorSince !== null ? { mentor: true as const } : {}),
   }));
   // Resolve the ACTIVE shop exactly as requireShop does, so the switcher
   // highlights the shop every other route acts on.
@@ -300,6 +303,9 @@ authRouter.get("/me", requireUser, async (req, res) => {
     // dashboard and a reduced nav, never the manager surfaces. Null role = no
     // shop at all (pre-onboarding), which the dashboard already redirects on.
     shopRole: access?.role ?? null,
+    // Acting in a student's shop as their mentor: the dashboard shows the
+    // mentor banner and hides what auth/mentorGate.ts refuses.
+    shopMentor: access?.mentor ?? false,
     staffId: access?.staffId ?? null,
     // Members see the shop they work in; owners see the ones they own. Without
     // this a barber's chrome had no shop name to render at all.

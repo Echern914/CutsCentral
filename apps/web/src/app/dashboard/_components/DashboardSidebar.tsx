@@ -29,7 +29,7 @@ import { tabsFor, type NavProps, type Tab } from "./DashboardNav";
 interface SidebarProps extends NavProps {
   shopName: string | null;
   shops: { id: string; name: string }[];
-  teams: { id: string; name: string }[];
+  teams: { id: string; name: string; mentor?: boolean }[];
   activeShopId: string | null;
   userName: string | null;
   avatarUrl: string | null;

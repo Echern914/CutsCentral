@@ -750,7 +750,9 @@ describe("findHelp - teams, booth rent, no-shows and booking rules", () => {
     expectAnswer("how is my team doing", "team-overview");
     expectAnswer("where are my team totals", "team-overview");
     expectAnswer("can i set up a mentor for my new barber", "team-mentors");
-    expectAnswer("how does mentorship work", "team-mentors");
+    // Mentorship now means the direct mentor program (2026-12-15); pairing
+    // inside a team keeps its team-worded questions above.
+    expectAnswer("how does mentorship work", "mentoring");
     expectAnswer("can i see when my barbers are working", "team-schedules");
     expectAnswer("who is working today", "team-schedules");
   });
