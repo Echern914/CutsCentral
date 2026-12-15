@@ -14,6 +14,7 @@ export interface ShopPageSettings {
   slug: string | null;
   /** The shop's own domain while it works (verified, page on). Optional = older API. */
   shareDomain?: string | null;
+  shareSubdomain?: string | null;
   // Vertical key ("barber" | "salon" | ...) — the live preview needs it for
   // noun-correct copy (ShopPageData.industry). serviceNoun is the shop's own
   // word for a visit when set, overriding the industry noun.

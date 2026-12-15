@@ -43,6 +43,7 @@ interface ShopMe extends ShopSettings {
   bookingMode?: string;
   /** The shop's own domain while it works (verified, page on). Optional = older API. */
   shareDomain?: string | null;
+  shareSubdomain?: string | null;
 }
 
 /** Counters behind the home-screen referral row (full list lives on its page). */

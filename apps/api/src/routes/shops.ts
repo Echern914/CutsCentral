@@ -48,6 +48,8 @@ import { recordPartnerReferralInTx } from "../services/partnerProgram.js";
 import { resolveTypedReferralCode } from "../services/typedReferralCode.js";
 import { AFFILIATE_CLAIM_COOKIE, HEARD_ABOUT_IDS, checkTellApart, tellApartRefusal } from "@chairback/config";
 import { messageBookingUrl, shareDomainOf, showsRequestForm } from "@chairback/config/bookingLinks";
+import { slugFromShopSubdomain } from "@chairback/config/shopSubdomain";
+import { shareSubdomainOf } from "../services/shopSubdomains.js";
 import {
   BOOKING_CHECKLIST_LINE_MAX,
   BOOKING_CHECKLIST_MAX_LINES,
@@ -1148,6 +1150,22 @@ publicPageRouter.get("/-/by-domain/:host", async (req, res) => {
     res.status(400).json({ error: "invalid_host" });
     return;
   }
+  // A shop subdomain (`handle.getchairback.com`) names its shop by itself, but
+  // resolves only while switched on and while the shop's ATTACHED host is
+  // exactly this one - a renamed shop's old name stops resolving with it.
+  const subSlug = apiEnv().SHOP_SUBDOMAINS_ENABLED ? slugFromShopSubdomain(raw) : null;
+  if (subSlug !== null) {
+    const sub = await prisma.shop.findUnique({
+      where: { subdomainHost: raw },
+      select: { slug: true, publicPageEnabled: true },
+    });
+    if (!sub || !sub.publicPageEnabled || sub.slug !== subSlug) {
+      res.status(404).json({ error: "not_found" });
+      return;
+    }
+    res.json({ slug: sub.slug });
+    return;
+  }
   const shop = await prisma.shop.findUnique({
     where: { customDomain: raw },
     select: { slug: true, publicPageEnabled: true, customDomainVerifiedAt: true },
@@ -1941,6 +1959,7 @@ function serializeShop(shop: {
   studentStatus: string | null;
   customDomain: string | null;
   customDomainVerifiedAt: Date | null;
+  subdomainHost: string | null;
   theme: string;
   pageDesign: string;
   bio: string | null;
@@ -2029,6 +2048,10 @@ function serializeShop(shop: {
     // shop (verified, page on). The dashboard builds the links an owner hands
     // out from it; null means getchairback.com, as always.
     shareDomain: shareDomainOf(shop),
+    // The shop's own name under getchairback.com (`handle.getchairback.com`),
+    // only once it is switched on and attached; the links fall back to it
+    // when there is no own domain. null = getchairback.com/book/<handle>.
+    shareSubdomain: shareSubdomainOf(shop),
     theme: shop.theme,
     pageDesign: pageDesignFor(shop.pageDesign),
     bio: shop.bio,

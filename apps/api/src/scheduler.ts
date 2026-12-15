@@ -8,6 +8,7 @@ import { promoteCompletedVisits } from "./engines/statusPromotion.js";
 import { NUDGE_SEND_LOCAL_HOUR, runNudgeSweep } from "./engines/nudge.js";
 import { WINBACK_SEND_LOCAL_HOUR, runWinbackSweep } from "./engines/winback.js";
 import { auditReferralGrants } from "./services/referral.js";
+import { syncShopSubdomains } from "./services/shopSubdomains.js";
 import { linkBookingsToNudges } from "./engines/attribution.js";
 import { promoteFulfilledAppointments } from "./engines/appointmentPromotion.js";
 import { runAppointmentReminders } from "./engines/appointmentReminders.js";
@@ -650,6 +651,18 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
       if (r.changed > 0 || r.failed > 0) logger.info(r, "tier recompute moved clients");
     },
     failMsg: "tier recompute failed",
+  },
+  // Each live shop's `handle.getchairback.com` attached to the web project
+  // (and released when its page goes off or its handle changes). Does nothing
+  // until SHOP_SUBDOMAINS_ENABLED; a small batch every 10 minutes.
+  {
+    cronExpr: "4,14,24,34,44,54 * * * *",
+    name: "shop-subdomains",
+    ttlMs: 9 * MINUTE,
+    run: async () => {
+      await syncShopSubdomains();
+    },
+    failMsg: "shop subdomain sync failed",
   },
 ];
 

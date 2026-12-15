@@ -52,7 +52,7 @@ export function expectedDomainForVisit(searchParams?: SearchParams): string | "i
 }
 
 /** May this shop's page be shown on THIS request's host? Always, on the platform. */
-export function servesThisVisit(data: { customDomain?: string | null } | null): boolean {
+export function servesThisVisit(data: { customDomain?: string | null; slug?: string | null } | null): boolean {
   const domain = visitDomain();
   return domain === null ? Boolean(data) : servesDomain(data, domain);
 }
