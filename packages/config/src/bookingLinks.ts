@@ -164,6 +164,8 @@ export interface ShareLinkShop {
   slug: string | null;
   /** shareDomainOf(shop), as the API sends it. Absent from an older API. */
   shareDomain?: string | null;
+  /** shareSubdomainOf(shop): `handle.getchairback.com` once attached. Absent from an older API. */
+  shareSubdomain?: string | null;
 }
 
 /**
@@ -186,12 +188,18 @@ export interface ShareLinkShop {
 export function shareLinks(
   shop: ShareLinkShop,
   appBaseUrl: string,
-): { book: string | null; page: string | null; onOwnDomain: boolean } {
+): { book: string | null; page: string | null; onOwnDomain: boolean; onSubdomain: boolean } {
   const domain = shop.shareDomain?.trim().toLowerCase() ?? "";
   if (domain && HOST.test(domain)) {
-    return { book: `https://${domain}/book`, page: `https://${domain}`, onOwnDomain: true };
+    return { book: `https://${domain}/book`, page: `https://${domain}`, onOwnDomain: true, onSubdomain: false };
   }
-  if (!shop.slug) return { book: null, page: null, onOwnDomain: false };
+  // Next best: the shop's own name under getchairback.com, so the link reads
+  // with the shop first (`drickcuttinup.getchairback.com/book`).
+  const sub = shop.shareSubdomain?.trim().toLowerCase() ?? "";
+  if (sub && HOST.test(sub)) {
+    return { book: `https://${sub}/book`, page: `https://${sub}`, onOwnDomain: false, onSubdomain: true };
+  }
+  if (!shop.slug) return { book: null, page: null, onOwnDomain: false, onSubdomain: false };
   const base = trimBase(appBaseUrl);
-  return { book: `${base}/book/${shop.slug}`, page: `${base}/s/${shop.slug}`, onOwnDomain: false };
+  return { book: `${base}/book/${shop.slug}`, page: `${base}/s/${shop.slug}`, onOwnDomain: false, onSubdomain: false };
 }

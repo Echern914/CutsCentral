@@ -154,12 +154,14 @@ export function PageEditor({
   const pageUrl = `${appBase}/s/${slug || "your-shop"}`;
   // The SAVED link, for the name hint: renaming never moves it (the API only
   // mints a slug when a shop is created), so it is the one in clients' hands.
-  const own = shareLinks({ slug: settings.slug, shareDomain: settings.shareDomain }, appBase);
-  const savedPageUrl = own.onOwnDomain ? own.page : settings.slug ? `${appBase}/s/${settings.slug}` : null;
-  // The link to HAND OUT: the shop's own domain when it has a working one.
+  const own = shareLinks({ slug: settings.slug, shareDomain: settings.shareDomain, shareSubdomain: settings.shareSubdomain }, appBase);
+  const onShopHost = own.onOwnDomain || own.onSubdomain;
+  const savedPageUrl = onShopHost ? own.page : settings.slug ? `${appBase}/s/${settings.slug}` : null;
+  // The link to HAND OUT: the shop's own domain when it has a working one,
+  // else its `handle.getchairback.com` subdomain once that is live.
   // `pageUrl` stays the getchairback.com address - it is what Open previews,
   // and the owner's session only exists there.
-  const publicUrl = own.onOwnDomain && own.page ? own.page : pageUrl;
+  const publicUrl = onShopHost && own.page ? own.page : pageUrl;
   const nameError = shopNameError(name) ?? fieldErrors.name;
   const activeTheme = PAGE_THEMES[(theme as PageThemeKey) in PAGE_THEMES ? (theme as PageThemeKey) : "classic"];
   // Client-side mirrors of the API's validation (same shared regexes), so a bad

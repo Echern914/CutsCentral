@@ -25,6 +25,7 @@
     "./demoTour": "./src/demoTour.ts",
     "./studentBusiness": "./src/studentBusiness.ts",
     "./mentorship": "./src/mentorship.ts",
+    "./shopSubdomain": "./src/shopSubdomain.ts",
     "./features": "./src/features.ts",
     "./help": "./src/help.ts",
     "./helpMatch": "./src/helpMatch.ts",

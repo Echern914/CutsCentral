@@ -490,6 +490,14 @@ const apiSchema = z.object({
   // undo that costs nothing.
   SERVICE_CHECKOUT_ENABLED: boolish.default("false"),
   /**
+   * SHOP SUBDOMAINS (`<handle>.getchairback.com`, config/shopSubdomain.ts).
+   * OFF until getchairback.com's DNS has the wildcard record (`*` CNAME
+   * cname.vercel-dns.com) and one attached subdomain has been seen to load:
+   * before that an attached name resolves nowhere, and a link handed out on it
+   * would be dead. While off: no subdomain is attached, looked up or handed out.
+   */
+  SHOP_SUBDOMAINS_ENABLED: boolish.default("false"),
+  /**
    * 🔴 THE CANARY. Comma-separated shop ids; empty means EVERY shop.
    *
    * `SERVICE_CHECKOUT_ENABLED` alone is all-or-nothing, and turning it on to

@@ -98,7 +98,17 @@ export async function verifiedCustomDomains(): Promise<string[]> {
     orderBy: { customDomainVerifiedAt: "asc" },
     take: CUSTOM_DOMAIN_LIMIT,
   });
-  return rows.flatMap((r) => (r.customDomain ? [r.customDomain.toLowerCase()] : []));
+  const own = rows.flatMap((r) => (r.customDomain ? [r.customDomain.toLowerCase()] : []));
+  // Each shop's attached `handle.getchairback.com` books there too, and Apple
+  // treats every subdomain as its own domain.
+  if (!apiEnv().SHOP_SUBDOMAINS_ENABLED) return own;
+  const subs = await prisma.shop.findMany({
+    where: { subdomainHost: { not: null }, publicPageEnabled: true },
+    select: { subdomainHost: true },
+    orderBy: { createdAt: "asc" },
+    take: CUSTOM_DOMAIN_LIMIT,
+  });
+  return [...own, ...subs.flatMap((r) => (r.subdomainHost ? [r.subdomainHost] : []))];
 }
 
 /** Register one domain, re-enable it, or re-check it - and say which into `out`. */

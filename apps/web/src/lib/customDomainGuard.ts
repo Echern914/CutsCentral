@@ -10,8 +10,14 @@
  * visitor gets a plain not-found, never a stranger's page.
  *
  * Dependency-free on purpose - the middleware, the client and the pages all
- * import it.
+ * import it. (The one import, @chairback/config/shopSubdomain, is pure.)
+ *
+ * SHOP SUBDOMAINS (`<handle>.getchairback.com`) ride the same machinery: such a
+ * host is a shop's, not the platform's, and a page proves it may show its shop
+ * there by the handle - the label IS the shop's handle, so no lookup can name
+ * a different shop.
  */
+import { shopSubdomainHost, slugFromShopSubdomain } from "@chairback/config/shopSubdomain";
 
 /**
  * The query parameter the old custom-domain redirect added to say where a
@@ -43,9 +49,12 @@ const plausible = (host: string): string | null =>
 export function isPlatformHost(host: string): boolean {
   // `getchairback.com.` (the root dot) is the same name, not a customer's.
   const h = host.toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
+  // A shop's own subdomain is NOT the platform. Every other name under
+  // getchairback.com is: www, a reserved label, a deeper name.
+  if (slugFromShopSubdomain(h) !== null) return false;
   return (
     h === "getchairback.com" ||
-    h.endsWith(".getchairback.com") || // www + any future subdomain
+    h.endsWith(".getchairback.com") || // www + reserved and any future platform names
     h.endsWith(".vercel.app") || // preview deployments
     h === "localhost" ||
     h === "127.0.0.1"
@@ -128,11 +137,17 @@ export function expectedDomain(
  * visitor until the API caught up would be its own outage.
  */
 export function servesDomain(
-  data: { customDomain?: string | null } | null,
+  data: { customDomain?: string | null; slug?: string | null } | null,
   expected: string | "invalid" | null,
 ): boolean {
   if (!data) return false;
   if (expected === null) return true;
+  // The shop's own subdomain: the host names the handle, so it is this shop's
+  // exactly when the handles match. After a rename the old name belongs to
+  // whoever takes that handle next - exactly like getchairback.com/s/<handle>.
+  if (expected !== "invalid" && slugFromShopSubdomain(expected) !== null) {
+    return typeof data.slug === "string" && shopSubdomainHost(data.slug) === expected;
+  }
   if (!("customDomain" in data) || data.customDomain === undefined) return true;
   if (expected === "invalid") return false;
   return data.customDomain !== null && normalizeDomain(data.customDomain) === expected;

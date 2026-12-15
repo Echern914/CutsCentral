@@ -19,6 +19,7 @@ export * from "./demo.js";
 export * from "./demoTour.js";
 export * from "./studentBusiness.js";
 export * from "./mentorship.js";
+export * from "./shopSubdomain.js";
 export * from "./features.js";
 export * from "./nextPath.js";
 export * from "./mcpScopes.js";

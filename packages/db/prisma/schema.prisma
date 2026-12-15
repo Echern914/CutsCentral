@@ -443,6 +443,11 @@ model Shop {
   // our own instructions, sent their visitors to the claimant's page.
   customDomain           String?   @unique
   customDomainVerifiedAt DateTime?
+  // SHOP SUBDOMAIN: the `<handle>.getchairback.com` host currently attached to
+  // the web project for this shop (services/shopSubdomains.ts is the only
+  // writer). Handed out only while it equals the host the CURRENT handle
+  // names, so a rename never hands out a stale address. Null = none attached.
+  subdomainHost          String?   @unique
   // The secret behind the ownership TXT record on the domain (`@`; the older
   // `_chairback.<domain>` is still accepted). Minted on connect
   // (and lazily for a row that predates it), shown only to the owning shop,

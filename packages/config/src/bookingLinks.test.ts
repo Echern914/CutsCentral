@@ -30,7 +30,25 @@ describe("the links a shop owner hands out", () => {
       book: "https://sharplinestudio.com/book",
       page: "https://sharplinestudio.com",
       onOwnDomain: true,
+      onSubdomain: false,
     });
+    // An own domain beats the subdomain.
+    expect(shareLinks({ slug: "sharp-line", shareDomain, shareSubdomain: "sharp-line.getchairback.com" }, base).book).toBe(
+      "https://sharplinestudio.com/book",
+    );
+  });
+
+  it("🔴 no own domain but a live subdomain: the link reads with the shop first", () => {
+    expect(shareLinks({ slug: "sharp-line", shareDomain: null, shareSubdomain: "sharp-line.getchairback.com" }, base)).toEqual({
+      book: "https://sharp-line.getchairback.com/book",
+      page: "https://sharp-line.getchairback.com",
+      onOwnDomain: false,
+      onSubdomain: true,
+    });
+    // A malformed value is ignored rather than handed out.
+    expect(shareLinks({ slug: "sharp-line", shareSubdomain: "not a host" }, base).book).toBe(
+      "https://getchairback.com/book/sharp-line",
+    );
   });
 
   it("no domain: the getchairback.com links, as always", () => {
@@ -38,10 +56,11 @@ describe("the links a shop owner hands out", () => {
       book: "https://getchairback.com/book/sharp-line",
       page: "https://getchairback.com/s/sharp-line",
       onOwnDomain: false,
+      onSubdomain: false,
     });
     // An older API sends no shareDomain at all.
     expect(shareLinks({ slug: "sharp-line" }, base).book).toBe("https://getchairback.com/book/sharp-line");
-    expect(shareLinks({ slug: null }, base)).toEqual({ book: null, page: null, onOwnDomain: false });
+    expect(shareLinks({ slug: null }, base)).toEqual({ book: null, page: null, onOwnDomain: false, onSubdomain: false });
   });
 
   it("🔴 a domain that would answer 'not found' is never handed out", () => {

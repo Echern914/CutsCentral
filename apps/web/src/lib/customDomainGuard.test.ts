@@ -3,6 +3,7 @@ import {
   DOMAIN_PARAM,
   classifyDomainLookup,
   expectedDomain,
+  isPlatformHost,
   normalizeDomain,
   normalizeHost,
   servesDomain,
@@ -128,5 +129,26 @@ describe("servesDomain", () => {
     // would 404 every custom-domain visitor until the API caught up.
     expect(servesDomain({}, "drickcuttinup.com")).toBe(true);
     expect(servesDomain({ customDomain: undefined }, "drickcuttinup.com")).toBe(true);
+  });
+});
+
+describe("shop subdomains (handle.getchairback.com)", () => {
+  it("🔴 a shop's own subdomain is a shop host; every other getchairback.com name is the platform", () => {
+    expect(isPlatformHost("drickcuttinup.getchairback.com")).toBe(false);
+    expect(isPlatformHost("DrickCuttinUp.getchairback.com:443")).toBe(false);
+    for (const h of ["getchairback.com", "www.getchairback.com", "api.getchairback.com", "admin.getchairback.com", "a.b.getchairback.com", "x.vercel.app", "localhost"]) {
+      expect(isPlatformHost(h), h).toBe(true);
+    }
+  });
+
+  it("🔴 a subdomain serves exactly the shop whose handle it names", () => {
+    const host = "sharp-line.getchairback.com";
+    expect(servesDomain({ slug: "sharp-line", customDomain: null }, host)).toBe(true);
+    // Even a shop with its own domain is still reached on its subdomain.
+    expect(servesDomain({ slug: "sharp-line", customDomain: "sharplinestudio.com" }, host)).toBe(true);
+    expect(servesDomain({ slug: "someone-else", customDomain: null }, host)).toBe(false);
+    // A payload without the handle is never read as a match.
+    expect(servesDomain({ customDomain: null }, host)).toBe(false);
+    expect(servesDomain(null, host)).toBe(false);
   });
 });
