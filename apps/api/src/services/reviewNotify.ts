@@ -103,7 +103,9 @@ export async function activeReviewRecipients(
   });
   if (!shop) return [];
   const seats = await db.shopMember.findMany({
-    where: { shopId, role: { in: ["OWNER", "MANAGER"] } },
+    // A mentor seat is a MANAGER row, but a student's reviews are the
+    // student's: a mentor reads them in the shop, nobody alerts them.
+    where: { shopId, role: { in: ["OWNER", "MANAGER"] }, mentorSince: null },
     select: { userId: true },
   });
   // Set: an owner who also holds an OWNER seat must not be told twice, and the

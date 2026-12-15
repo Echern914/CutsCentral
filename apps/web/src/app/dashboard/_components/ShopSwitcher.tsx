@@ -19,7 +19,8 @@ export function ShopSwitcher({
   wide = false,
 }: {
   shops: { id: string; name: string }[];
-  teams?: { id: string; name: string }[];
+  /** `mentor`: a student's shop this person mentors - listed under "Students". */
+  teams?: { id: string; name: string; mentor?: boolean }[];
   activeShopId: string | null;
   /** Fills its row at a 44px height: the sidebar's top row on a computer. */
   wide?: boolean;
@@ -27,7 +28,14 @@ export function ShopSwitcher({
   const [pending, startTransition] = useTransition();
   // Grouped only when both kinds exist - "Your shop" over a single option would
   // be noise for a manager whose shops are all their own.
-  const grouped = shops.length > 0 && teams.length > 0;
+  const students = teams.filter((t) => t.mentor === true);
+  const onTeams = teams.filter((t) => t.mentor !== true);
+  const groups = [
+    { label: shops.length > 1 ? "Your shops" : "Your shop", items: shops },
+    { label: onTeams.length > 1 ? "Teams" : "Team", items: onTeams },
+    { label: students.length > 1 ? "Students" : "Student", items: students },
+  ].filter((g) => g.items.length > 0);
+  const grouped = groups.length > 1;
 
   return (
     <label className={wide ? "flex min-w-0 flex-1 items-center" : "flex shrink-0 items-center"}>
@@ -50,22 +58,15 @@ export function ShopSwitcher({
         title="Switch shop"
       >
         {grouped ? (
-          <>
-            <optgroup label={shops.length > 1 ? "Your shops" : "Your shop"}>
-              {shops.map((s) => (
+          groups.map((g) => (
+            <optgroup key={g.label} label={g.label}>
+              {g.items.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>
               ))}
             </optgroup>
-            <optgroup label={teams.length > 1 ? "Teams" : "Team"}>
-              {teams.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </optgroup>
-          </>
+          ))
         ) : (
           [...shops, ...teams].map((s) => (
             <option key={s.id} value={s.id}>

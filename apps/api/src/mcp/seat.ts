@@ -31,12 +31,17 @@ export async function resolveMcpSeat(userId: string, shopId: string): Promise<Mc
     prisma.shop.findFirst({ where: { id: shopId, ownerId: userId }, select: { id: true } }),
     prisma.shopMember.findFirst({
       where: { userId, shopId },
-      select: { role: true, staffId: true },
+      select: { role: true, staffId: true, mentorSince: true },
     }),
   ]);
 
   if (owned) return { role: "OWNER", staffId: null };
   if (!seat) return null;
+  // 🔒 A MENTOR SEAT NEVER REACHES THE CONNECTOR. It would hand the student's
+  // clients to an outside AI app the student never agreed to; the student
+  // terms cover the mentor, in ChairBack. Refused at consent, at code
+  // exchange and at every request, because all three ask this function.
+  if (seat.mentorSince !== null) return null;
   return { role: effectiveSeatRole(seat.role, false), staffId: seat.staffId ?? null };
 }
 

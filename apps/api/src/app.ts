@@ -61,6 +61,7 @@ import { openSlotsRouter } from "./routes/openSlots.js";
 import { teamRouter } from "./routes/team.js";
 import { teamJoinRouter } from "./routes/teamJoin.js";
 import { teamsRouter } from "./routes/teams.js";
+import { mentorshipRouter } from "./routes/mentorship.js";
 import { bookingPublicRouter } from "./routes/booking.public.js";
 import { bookingGroupRouter } from "./routes/booking.group.js";
 import { bookingDashboardRouter } from "./routes/booking.dashboard.js";
@@ -254,6 +255,8 @@ export function createApp(): Express {
   // team and choosing what it sees. Session only - it acts on businesses the
   // person owns, whichever shop the switcher has open.
   app.use("/api/teams", dashboardLimiter, teamsRouter);
+  // Mentoring: a mentor in a student's shop, both sides consenting (routes/mentorship.ts).
+  app.use("/api/mentorship", dashboardLimiter, mentorshipRouter);
 
   // Existing dashboard surface. The employee (BARBER) role is refused inside
   // each of these routers, right after their own requireShop — see

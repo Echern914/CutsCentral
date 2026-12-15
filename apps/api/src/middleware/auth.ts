@@ -4,6 +4,8 @@ import { ACTIVE_SHOP_COOKIE_NAME } from "@chairback/config";
 import { prisma, type Shop } from "@chairback/db";
 import { SESSION_COOKIE_NAME, sessionFromToken } from "../auth/session.js";
 import { effectiveSeatRole, type ShopRole } from "../auth/roles.js";
+import { isMentorBlocked } from "../auth/mentorGate.js";
+import { MENTOR_BLOCKED_MESSAGE } from "@chairback/config/mentorship";
 
 /**
  * Resolve which of an owner's shops is "active". A manager who owns several
@@ -34,6 +36,11 @@ export interface ShopAccess {
   shop: Shop;
   role: ShopRole;
   staffId: string | null;
+  /**
+   * A MENTOR SEAT (ShopMember.mentorSince): acts as MANAGER, but requireShop
+   * refuses it what auth/mentorGate.ts lists. Always false for an owner.
+   */
+  mentor: boolean;
 }
 
 /**
@@ -67,7 +74,7 @@ export async function accessToShop(
   shopId: string,
 ): Promise<ShopAccess | null> {
   const owned = await prisma.shop.findFirst({ where: { id: shopId, ownerId: userId } });
-  if (owned) return { shop: owned, role: "OWNER", staffId: await ownerChairId(userId, owned.id) };
+  if (owned) return { shop: owned, role: "OWNER", staffId: await ownerChairId(userId, owned.id), mentor: false };
   const seat = await prisma.shopMember.findFirst({
     where: { userId, shopId },
     include: { shop: true },
@@ -77,6 +84,7 @@ export async function accessToShop(
     shop: seat.shop,
     role: effectiveSeatRole(seat.role, seat.shop.ownerId === userId),
     staffId: seat.staffId,
+    mentor: seat.mentorSince !== null && seat.shop.ownerId !== userId,
   };
 }
 
@@ -108,7 +116,7 @@ export async function resolveShopAccess(
   }
 
   const owned = await resolveOwnedShop(userId);
-  if (owned) return { shop: owned, role: "OWNER", staffId: await ownerChairId(userId, owned.id) };
+  if (owned) return { shop: owned, role: "OWNER", staffId: await ownerChairId(userId, owned.id), mentor: false };
 
   const seat = await prisma.shopMember.findFirst({
     where: { userId },
@@ -120,6 +128,7 @@ export async function resolveShopAccess(
     shop: seat.shop,
     role: effectiveSeatRole(seat.role, seat.shop.ownerId === userId),
     staffId: seat.staffId,
+    mentor: seat.mentorSince !== null && seat.shop.ownerId !== userId,
   };
 }
 
@@ -141,6 +150,8 @@ declare global {
        */
       sessionVersion?: number;
       shop?: Shop;
+      /** True when the active shop is reached through a MENTOR seat. Set by requireShop. */
+      shopMentor?: boolean;
       /** True when the session carries the read-only demo claim. */
       demoSession?: boolean;
       /**
@@ -241,8 +252,16 @@ export async function requireShop(
     res.status(404).json({ error: "no_shop", message: "Create a shop first." });
     return;
   }
+  // 🔴 THE MENTOR WALL (auth/mentorGate.ts): one choke point, like the demo
+  // wall in requireUser. A mentor seat is a manager everywhere except money,
+  // billing and people - refused here before any route runs.
+  if (access.mentor && isMentorBlocked(req)) {
+    res.status(403).json({ error: "mentor_blocked", message: MENTOR_BLOCKED_MESSAGE });
+    return;
+  }
   req.shop = access.shop;
   req.shopRole = access.role;
   req.shopStaffId = access.staffId;
+  req.shopMentor = access.mentor;
   next();
 }

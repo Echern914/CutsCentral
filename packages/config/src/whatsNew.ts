@@ -36,6 +36,16 @@ export interface WhatsNewEntry {
 /** Newest first. New entries go at the TOP. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-15-mentoring",
+    date: "2026-12-15",
+    kind: "feature",
+    title: "Mentoring: help a student run their shop",
+    body:
+      "Mentors can now help students inside their own shops. In More, Student mentoring: accept the terms, send a " +
+      "student a one-time link. They see exactly what you can do before accepting, and can remove you any time. " +
+      "Money, billing and people stay theirs. Free for both.",
+  },
+  {
     id: "2026-12-14-own-domain-step-by-step",
     date: "2026-12-14",
     kind: "feature",

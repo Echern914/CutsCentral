@@ -23,6 +23,7 @@ import { AppBottomInset } from "./_components/AppBottomInset";
 import { AskButton } from "./_components/AskButton";
 import { ShopMark } from "./_components/ShopMark";
 import { DemoBanner } from "./_components/DemoBanner";
+import { MentorBanner } from "./_components/MentorBanner";
 import { FeatureSearch } from "./_components/FeatureSearch";
 import { NotificationBell } from "./_components/NotificationBell";
 import { PlatformNoticeBanner } from "./_components/PlatformNoticeBanner";
@@ -266,6 +267,9 @@ export default async function DashboardLayout({
       {/* The shop's own Stripe account needs them: payouts held, payments
           paused, the account closed, or details due (billing/stripeHealth). */}
       <StripeAlertBanner alert={stripeAlert} />
+      {/* Inside a student's shop as their mentor: on every page, so nobody
+          mistakes the student's shop for their own. */}
+      {me.data?.shopMentor ? <MentorBanner shopName={me.data.activeShopName ?? "your student"} /> : null}
       {/* Read-only demo session: the ribbon replaces the trial banner (a demo
           session has no trial to nag about). */}
       {me.data?.demo ? (

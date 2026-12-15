@@ -25,6 +25,28 @@ beforeEach(() => {
 });
 
 describe("ShopSwitcher", () => {
+  it("lists a mentor's students apart from their teams", () => {
+    render(
+      <ShopSwitcher
+        shops={[{ id: "own", name: "Joe's Cuts" }]}
+        teams={[
+          { id: "team", name: "United Barbershop" },
+          { id: "stu", name: "Kid Cuts", mentor: true },
+        ]}
+        activeShopId="own"
+      />,
+    );
+    const groups = [...select().querySelectorAll("optgroup")].map((g) => ({
+      label: g.label,
+      options: [...g.querySelectorAll("option")].map((o) => o.textContent),
+    }));
+    expect(groups).toEqual([
+      { label: "Your shop", options: ["Joe's Cuts"] },
+      { label: "Team", options: ["United Barbershop"] },
+      { label: "Student", options: ["Kid Cuts"] },
+    ]);
+  });
+
   it("🔴 shows the team next to the person's own shop, grouped", () => {
     render(
       <ShopSwitcher

@@ -120,6 +120,7 @@ export const PLATFORM_SECTIONS: ReadonlySet<string> = new Set([
   "line",
   "login",
   "mcp",
+  "mentor",
   "my-rewards",
   "onboarding",
   "pricing",
