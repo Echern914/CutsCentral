@@ -59,6 +59,17 @@ export function planLabel(shop: PlanShop): PlanLabel {
   return { name: "No plan", detail: lapsed, endsAt: null, chosen: false };
 }
 
+/**
+ * Whether the row offers "Give free trial": no trial running, and nothing
+ * Stripe (or a school) already decides. The API refuses the same cases
+ * (routes/adminPortal.ts); this only keeps a button that can't work off the row.
+ */
+export function canGiveTrial(shop: PlanShop & { studentStatus?: string | null }, now: Date): boolean {
+  if (shop.studentStatus === "enrolled") return false;
+  if (shop.subscribed || ["active", "trialing", "past_due", "unpaid"].includes(shop.subscriptionStatus)) return false;
+  return shop.trialEndsAt === null || new Date(shop.trialEndsAt).getTime() <= now.getTime();
+}
+
 /** The paid plans in price order, for the "paying by plan" breakdown. */
 export const PAID_PLAN_KEYS = (Object.keys(PLANS) as (keyof typeof PLANS)[]).filter(
   (k) => PLANS[k].priceMonthlyUsd > 0,
