@@ -210,3 +210,71 @@ describe("which plan each shop chose", () => {
     }
   });
 });
+
+describe("giving a shop a free trial", () => {
+  const give = (cookie = adminCookie) =>
+    request(app).post(`/api/admin-portal/shops/${targetShopId}/trial`).set("Cookie", cookie).send({});
+  const DAY = 86_400_000;
+  const read = () =>
+    prisma.shop.findUniqueOrThrow({
+      where: { id: targetShopId },
+      select: { trialEndsAt: true, trialReminderStage: true, compEndedAt: true },
+    });
+  const lapsed = {
+    trialEndsAt: new Date(Date.now() - 60 * DAY),
+    trialReminderStage: 5,
+    compAccess: false,
+    compEndedAt: new Date(Date.now() - DAY),
+    subscriptionStatus: "none",
+    studentStatus: null,
+  };
+  const reset = (data: object = {}) =>
+    prisma.shop.update({ where: { id: targetShopId }, data: { ...lapsed, ...data } });
+
+  it("a non-admin cannot", async () => {
+    await reset();
+    expect((await give(userCookie)).status).toBe(404);
+    expect((await read()).trialEndsAt!.getTime()).toBe(lapsed.trialEndsAt.getTime());
+  });
+
+  it("🔴 a lapsed shop gets 14 days from now, with the reminder emails and the ended comp reset", async () => {
+    await reset();
+    const res = await give();
+    expect(res.status).toBe(200);
+    const row = await read();
+    const days = (row.trialEndsAt!.getTime() - Date.now()) / DAY;
+    expect(days).toBeGreaterThan(13.99);
+    expect(days).toBeLessThanOrEqual(14);
+    expect(res.body.trialEndsAt).toBe(row.trialEndsAt!.toISOString());
+    expect(row.trialReminderStage).toBe(0);
+    expect(row.compEndedAt).toBeNull();
+  });
+
+  it("🔴 a second press never stacks another trial", async () => {
+    await reset();
+    expect((await give()).status).toBe(200);
+    const first = (await read()).trialEndsAt!.getTime();
+    const again = await give();
+    expect(again.status).toBe(409);
+    expect(again.body.error).toBe("trial_running");
+    expect((await read()).trialEndsAt!.getTime()).toBe(first);
+  });
+
+  it("a shop Stripe or a school already decides is refused, unchanged", async () => {
+    for (const subscriptionStatus of ["active", "trialing", "past_due", "unpaid"]) {
+      await reset({ subscriptionStatus });
+      const res = await give();
+      expect(res.status, subscriptionStatus).toBe(409);
+      expect(res.body.error).toBe("has_subscription");
+    }
+    await reset({ studentStatus: "enrolled" });
+    expect((await give()).body.error).toBe("student_business");
+    expect((await read()).trialEndsAt!.getTime()).toBe(lapsed.trialEndsAt.getTime());
+    await reset();
+  });
+
+  it("an unknown shop is a 404", async () => {
+    const res = await request(app).post("/api/admin-portal/shops/nope/trial").set("Cookie", adminCookie).send({});
+    expect(res.status).toBe(404);
+  });
+});

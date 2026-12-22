@@ -17,6 +17,19 @@ export async function setCompAccessAction(
   return { ok: res.ok };
 }
 
+/** Start a fresh free trial for a shop that has none running (the API owns the rules). */
+export async function giveTrialAction(
+  shopId: string,
+): Promise<{ ok: boolean; trialEndsAt?: string; error?: string }> {
+  const res = await apiSend<{ trialEndsAt: string }>(
+    "POST",
+    `/api/admin-portal/shops/${encodeURIComponent(shopId)}/trial`,
+    {},
+  );
+  revalidatePath("/admin");
+  return { ok: res.ok, trialEndsAt: res.data?.trialEndsAt, error: res.error };
+}
+
 /** Mark a business a school partner: it can give its students free, private businesses. */
 export async function setSchoolPartnerAction(
   shopId: string,

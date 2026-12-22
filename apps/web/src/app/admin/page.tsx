@@ -6,7 +6,8 @@ import { Card } from "@/components/ui/Card";
 import { LocalDate } from "@/components/ui/LocalDate";
 import { CompToggle } from "./CompToggle";
 import { SchoolToggle } from "./SchoolToggle";
-import { PAID_PLAN_KEYS, planLabel, planName } from "./planLabel";
+import { GiveTrialButton } from "./GiveTrialButton";
+import { PAID_PLAN_KEYS, canGiveTrial, planLabel, planName } from "./planLabel";
 import { AnalyticsSection, type Analytics } from "./Analytics";
 import { PreflightSection, type Preflight } from "./Preflight";
 import { TextingSwitch, type TextingState } from "./TextingSwitch";
@@ -222,6 +223,7 @@ export default async function AdminPage() {
                     </td>
                     <td className="px-4 py-3">
                       <PlanCell shop={s} />
+                      {canGiveTrial(s, new Date()) && <GiveTrialButton shopId={s.id} shopName={s.name} />}
                     </td>
                     <td className="px-4 py-3 tabular-nums text-muted">{s.clientCount}</td>
                     <td className="px-4 py-3 tabular-nums text-muted">{s.visitCount}</td>

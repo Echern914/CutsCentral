@@ -427,6 +427,61 @@ adminPortalRouter.post("/shops/:shopId/comp", async (req, res) => {
   res.json({ ok: true, ...shop, ...(ownerEmail ? { ownerEmail } : {}) });
 });
 
+/**
+ * Start a fresh free trial for a shop that has none running: BILLING.trialDays
+ * from NOW, the same length every new shop gets (Eric, 2026-12-22 - a barber
+ * coming back to an old account needed one, and the only tool was a comp that
+ * somebody had to remember to switch off).
+ *
+ *  - A trial that is still running is refused, so a double click, or a second
+ *    admin, can never stack two.
+ *  - A shop with a live subscription is refused: Stripe already decides its
+ *    access, and trial days on top would change nothing it can see.
+ *  - The reminder mark goes back to 0. It is a high-water mark, so without
+ *    this a shop already told "your trial has ended" would be unlocked and
+ *    then locked again two weeks later in silence.
+ *  - compEndedAt is cleared: when this ends, what ended is a trial.
+ *
+ * A comped shop may be given one: its comp can then be switched off and it
+ * simply carries on under the trial.
+ */
+adminPortalRouter.post("/shops/:shopId/trial", async (req, res) => {
+  const shop = await prisma.shop.findUnique({
+    where: { id: req.params.shopId },
+    select: { id: true, trialEndsAt: true, subscriptionStatus: true, studentStatus: true },
+  });
+  if (!shop) {
+    res.status(404).json({ error: "not_found" });
+    return;
+  }
+  // Free because its school enrolled it, and only the school ends that.
+  if (shop.studentStatus === "enrolled") {
+    res.status(409).json({ error: "student_business" });
+    return;
+  }
+  if (ACTIVE_STATUSES.has(shop.subscriptionStatus) || shop.subscriptionStatus === "unpaid") {
+    res.status(409).json({ error: "has_subscription" });
+    return;
+  }
+  const now = new Date();
+  if (shop.trialEndsAt !== null && shop.trialEndsAt.getTime() > now.getTime()) {
+    res.status(409).json({ error: "trial_running", trialEndsAt: shop.trialEndsAt.toISOString() });
+    return;
+  }
+  const trialEndsAt = new Date(now.getTime() + BILLING.trialDays * MS_PER_DAY);
+  // Compare-and-set on what was just read: of two presses at once, one wins.
+  const { count } = await prisma.shop.updateMany({
+    where: { id: shop.id, trialEndsAt: shop.trialEndsAt, subscriptionStatus: shop.subscriptionStatus },
+    data: { trialEndsAt, trialReminderStage: 0, compEndedAt: null },
+  });
+  if (count === 0) {
+    res.status(409).json({ error: "changed_meanwhile" });
+    return;
+  }
+  logger.info({ shopId: shop.id, adminUserId: req.userId, trialEndsAt }, "admin gave a free trial");
+  res.json({ ok: true, id: shop.id, trialEndsAt: trialEndsAt.toISOString() });
+});
+
 // Mark a shop as a SCHOOL PARTNER (or take it back). A school's owner can
 // make businesses on its team free student businesses, so this is an operator
 // decision, never the shop's own. Switching it off stops NEW enrollments; the
