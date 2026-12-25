@@ -335,8 +335,14 @@ describe("kiosk fixes", () => {
     render(<KioskClient />);
     fireEvent.click(await screen.findByRole("button", { name: /check in/i }));
     fireEvent.change(screen.getByLabelText(/mobile number/i), { target: { value: "2125551234" } });
+    // The shop paused after the tablet loaded. The refusal re-reads the shop,
+    // and the server gives that read the same answer.
+    resolveMock.mockResolvedValue(ok({ ...shopData, acceptingNow: false }) as never);
     fireEvent.click(screen.getByRole("button", { name: /text me a code/i }));
     expect(await screen.findByText(/Walk-ins are paused right now/)).toBeTruthy();
+    // And it stays up once that read has landed.
+    await act(async () => {});
+    expect(screen.getByText(/Walk-ins are paused right now/)).toBeTruthy();
     expect(screen.queryByText(/couldn't reach/i)).toBeNull();
   });
 
