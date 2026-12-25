@@ -54,6 +54,7 @@
     "./fairChair": "./src/fairChair.ts",
     "./bookingPolicy": "./src/bookingPolicy.ts",
     "./clientNote": "./src/clientNote.ts",
+    "./clientEmails": "./src/clientEmails.ts",
     "./serviceVisibility": "./src/serviceVisibility.ts",
     "./addOns": "./src/addOns.ts",
     "./tips": "./src/tips.ts",

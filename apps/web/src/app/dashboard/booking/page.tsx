@@ -61,6 +61,12 @@ export interface BookingShop {
   bookingPolicyChecklist?: string[];
   /** The note every confirmation carries. Optional for the same reason. */
   clientNote?: string | null;
+  /** The shop's own email wording. Absent from an older API: the card stays away. */
+  confirmEmailSubject?: string | null;
+  confirmEmailMessage?: string | null;
+  reminderEmailSubject?: string | null;
+  reminderEmailMessage?: string | null;
+  emailShowPrice?: boolean;
 }
 
 /** Live connect status for the branded platform cards. */

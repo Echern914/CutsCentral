@@ -800,6 +800,17 @@ model Shop {
   // versioned. Limits in config/clientNote.ts. NULL = nothing shown.
   clientNote String?
 
+  // The shop's own subject and opening message on the confirmation and
+  // reminder EMAILS (config/clientEmails.ts). NULL = ChairBack's wording. The
+  // details (service, time, price, address, the change button) are always
+  // drawn by the email itself.
+  confirmEmailSubject  String?
+  confirmEmailMessage  String?
+  reminderEmailSubject String?
+  reminderEmailMessage String?
+  // Whether those two emails show what the booking costs. Every shop: on.
+  emailShowPrice       Boolean @default(true)
+
   payDirectEnabled Boolean @default(false)
   payDirectZelle   String? // Zelle email or phone number
   payDirectVenmo   String? // Venmo @handle (without the leading @)

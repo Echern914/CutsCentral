@@ -508,6 +508,18 @@ describe("findHelp — what shipped late September", () => {
     ["can we add notes to the confirmations", "client-note"],
     ["tell people please arrive 10 minutes early", "client-note"],
     ["how do I add a note for clients", "client-note"],
+    // Their own words on the emails, and the price on them (2026-12-24)
+    ["can I customize the confirmation email", "email-wording"],
+    ["change the wording of the reminder email", "email-wording"],
+    ["show the price on the confirmation email", "email-wording"],
+    ["customize the emails my clients get", "email-wording"],
+    // ...without taking over the questions that merely mention an email (it did).
+    ["how do I change my email address", "change-login"],
+    ["change email address", "change-login"],
+    ["reminder email", "feature-reminders"],
+    ["clients", "import-clients"],
+    ["do clients get a confirmation", "confirmation-text"],
+    ["does the client get an email when I move them", "cancel-reschedule"],
     // Hidden services (2026-09-29)
     ["how do I hide a service from clients", "hidden-service"],
     ["make a service that is not visible to clients", "hidden-service"],
