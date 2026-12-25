@@ -23,32 +23,3 @@ if (typeof Element !== "undefined") {
   Element.prototype.scrollTo ??= () => {};
   Element.prototype.scrollIntoView ??= () => {};
 }
-
-/**
- * 🔴 A CLICK MUST BE OVER WHEN IT IS OVER. vitest keeps its own copy of
- * `window.event`, and React's development build assigns the click to it, so
- * after the first click in a file it read "click" for good. React ranks an
- * update by `window.event`: from then on anything that finished loading counted
- * as urgent and could reach the screen ahead of the change that asked for it.
- * The booking page showed the 29th's times under the 26th, for a moment, on a
- * slow machine, in tests only.
- *
- * So, as in a browser: an assigned event counts only while the event it was
- * assigned during is still being handled.
- */
-const eventSlot = typeof window === "undefined" ? undefined : Object.getOwnPropertyDescriptor(window, "event");
-if (eventSlot?.get) {
-  const real = eventSlot.get.bind(window) as () => unknown;
-  let assigned: { during: unknown; event: unknown } | null = null;
-  Object.defineProperty(window, "event", {
-    configurable: true,
-    enumerable: eventSlot.enumerable,
-    get: () => {
-      const now = real();
-      return now !== undefined && assigned?.during === now ? assigned.event : now;
-    },
-    set: (event: unknown) => {
-      assigned = { during: real(), event };
-    },
-  });
-}
