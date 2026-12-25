@@ -23,6 +23,7 @@ import { NumberField } from "@/components/ui/NumberField";
 import { useToast } from "@/components/ui/Toast";
 import { BookingQuestionsCard } from "./BookingQuestionsCard";
 import { BookingPolicyCard } from "./BookingPolicyCard";
+import { ClientEmailsCard, EMAILS_LEAVE_MESSAGE } from "./ClientEmailsCard";
 import { ClientNoteCard } from "./ClientNoteCard";
 import { FillCancellationsCard } from "./FillCancellationsCard";
 import { useDemoTour } from "@/components/tour/state";
@@ -302,6 +303,10 @@ export function BookingManager({
   // every unsaved hours window (the "I spent so much time doing it all over"
   // trap, same class #128 fixed for the old Hours tab).
   const groupUnsavedRef = useRef<(() => EditorGuardState) | null>(null);
+  // The same, for wording being written on the Settings tab's email card.
+  const emailsUnsavedRef = useRef<(() => EditorGuardState) | null>(null);
+  // An Acuity or Square calendar feeds this shop bookings of its own.
+  const synced = connect.acuityConnected || connect.squareConnected;
 
   // "Book appointment" on the Waitlist tab, where the calendar isn't mounted
   // to hear it: switch to the calendar and hand the entry over.
@@ -312,18 +317,17 @@ export function BookingManager({
 
   function switchTab(next: Tab): boolean {
     if (next === tab) return true;
-    const st = groupUnsavedRef.current?.();
+    // At most one is set: each lives on its own tab, and only one is mounted.
+    const st = groupUnsavedRef.current?.() ?? emailsUnsavedRef.current?.();
+    const leaving = groupUnsavedRef.current
+      ? "You have unsaved group edits. Leave and lose them?"
+      : EMAILS_LEAVE_MESSAGE;
     // Mid-save: ignore the tap. Unmounting now would prompt about edits that
     // are already on the wire (dirty clears only when the action resolves) —
     // and if that save then failed, the draft the toast promises is kept
     // would already be gone. The save settles within a beat; tap again.
     if (st?.saving) return false;
-    if (
-      st?.dirty &&
-      !window.confirm("You have unsaved group edits. Leave and lose them?")
-    ) {
-      return false;
-    }
+    if (st?.dirty && !window.confirm(leaving)) return false;
     setTab(next);
     return true;
   }
@@ -423,6 +427,23 @@ export function BookingManager({
           {/* What every confirmation says after booking - "Please arrive 10
               minutes early". Blank = nothing shown. */}
           <ClientNoteCard shopName={shop.name} initialNote={shop.clientNote ?? null} toast={toast} />
+          {/* The emails those confirmations go out in: their own subject and
+              message, and the price. Not drawn for an API that can't save it,
+              or for a shop that only links out: we email none of its clients. */}
+          {shop.emailShowPrice !== undefined && (shop.bookingMode !== "link" || synced) && (
+            <ClientEmailsCard
+              calendar={shop.bookingMode !== "native" ? "elsewhere" : synced ? "both" : "here"}
+              initial={{
+                confirmEmailSubject: shop.confirmEmailSubject ?? null,
+                confirmEmailMessage: shop.confirmEmailMessage ?? null,
+                reminderEmailSubject: shop.reminderEmailSubject ?? null,
+                reminderEmailMessage: shop.reminderEmailMessage ?? null,
+                emailShowPrice: shop.emailShowPrice,
+              }}
+              toast={toast}
+              unsavedRef={emailsUnsavedRef}
+            />
+          )}
         </div>
       )}
       {tab === "Staff" && <StaffTab initial={initialStaff} toast={toast} />}

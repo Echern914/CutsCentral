@@ -57,6 +57,15 @@ import {
   normalizeBookingPolicy,
 } from "@chairback/config/bookingPolicy";
 import { CLIENT_NOTE_MAX, normalizeClientNote } from "@chairback/config/clientNote";
+import {
+  CLIENT_EMAIL_KINDS,
+  EMAIL_MESSAGE_MAX,
+  EMAIL_SUBJECT_MAX,
+  normalizeEmailMessage,
+  normalizeEmailSubject,
+  unknownEmailTokens,
+} from "@chairback/config/clientEmails";
+import { previewClientEmail } from "../services/clientEmailPreview.js";
 import { RESCHEDULE_CUTOFF_MAX_HOURS } from "@chairback/config/rescheduleCutoff";
 import { CANCEL_CUTOFF_MAX_HOURS } from "@chairback/config/customerChangeRules";
 import { BOOKING_LEAD_MAX_MINUTES, leadMinutesToLegacyHours } from "@chairback/config/bookingRuleUnits";
@@ -452,6 +461,14 @@ const updateShopSchema = createShopSchema
     // The note every confirmation carries (config/clientNote.ts). Refused over
     // the limit, never cut; blank clears it.
     clientNote: z.string().max(CLIENT_NOTE_MAX).nullish(),
+    // The shop's own subject and message on the confirmation and reminder
+    // emails (config/clientEmails.ts). Refused over the limit, never cut; a
+    // {token} we can't fill in is refused in the handler; blank = our wording.
+    confirmEmailSubject: z.string().max(EMAIL_SUBJECT_MAX).nullish(),
+    confirmEmailMessage: z.string().max(EMAIL_MESSAGE_MAX).nullish(),
+    reminderEmailSubject: z.string().max(EMAIL_SUBJECT_MAX).nullish(),
+    reminderEmailMessage: z.string().max(EMAIL_MESSAGE_MAX).nullish(),
+    emailShowPrice: z.boolean(),
     // Client rewards page content. rewardsWelcome: optional short greeting
     // ("" clears it). rewardsSections: visible REWARDS_SECTIONS keys (de-duped,
     // known keys only); [] = show all.
@@ -489,6 +506,14 @@ export const SHOP_SETTINGS_FIELDS = updateShopSchema.keyof().options;
  * barber screen genuinely needs it.
  */
 export const BARBER_SETTINGS_ALLOWED: ReadonlySet<string> = new Set<string>([]);
+
+/** The four wording columns the PATCH cleans and checks (config/clientEmails.ts). */
+const EMAIL_WORDING_FIELDS = [
+  "confirmEmailSubject",
+  "confirmEmailMessage",
+  "reminderEmailSubject",
+  "reminderEmailMessage",
+] as const;
 
 /**
  * Resolve a shop's gallery to the canonical {url, caption?} shape for any client
@@ -978,6 +1003,18 @@ shopsRouter.patch("/me", requireUser, requireShop, requireActiveAccess, async (r
   // Client note: trimmed, blank lines collapsed, blank -> null (shown nowhere).
   if (data.clientNote !== undefined) {
     data.clientNote = normalizeClientNote(data.clientNote as string | null);
+  }
+  // Email wording: the same cleaning, and no {token} we can't fill in - it
+  // would reach every client as typed ("Hi {name}").
+  for (const field of EMAIL_WORDING_FIELDS) {
+    if (data[field] === undefined) continue;
+    const raw = data[field] as string | null;
+    const unknown = unknownEmailTokens(raw);
+    if (unknown.length > 0) {
+      res.status(400).json({ error: "unknown_email_token", field, tokens: unknown });
+      return;
+    }
+    data[field] = field.endsWith("Subject") ? normalizeEmailSubject(raw) : normalizeEmailMessage(raw);
   }
   // When the new `gallery` payload is present, it's the source of truth: write
   // galleryItems (captions stripped to undefined when blank) and keep the legacy
@@ -1924,6 +1961,36 @@ shopsRouter.delete("/me", requireUser, requireShop, requireOwner, async (req, re
   res.json({ ok: true });
 });
 
+/**
+ * The confirmation or reminder email exactly as a client would get it, with
+ * the wording being typed and a sample booking - nothing is saved or sent.
+ * Built by the same builder as the real one (services/clientEmailPreview.ts),
+ * so the preview cannot promise an email we don't send.
+ */
+shopsRouter.post(
+  "/me/email-preview",
+  requireUser,
+  requireShop,
+  requireManager,
+  requireActiveAccess,
+  async (req, res) => {
+    const parsed = z
+      .object({
+        kind: z.enum(CLIENT_EMAIL_KINDS),
+        subject: z.string().max(EMAIL_SUBJECT_MAX).nullish(),
+        message: z.string().max(EMAIL_MESSAGE_MAX).nullish(),
+        showPrice: z.boolean(),
+      })
+      .strict()
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "invalid_input", issues: parsed.error.issues });
+      return;
+    }
+    res.json(await previewClientEmail(req.shop!.id, parsed.data));
+  },
+);
+
 // SMS template preview (sample-rendered, no real client).
 shopsRouter.post("/me/sms-preview", requireUser, requireShop, requireActiveAccess, (req, res) => {
   const template = typeof req.body?.template === "string" ? req.body.template : null;
@@ -2008,6 +2075,11 @@ function serializeShop(shop: {
   bookingPolicyText: string | null;
   bookingPolicyChecklist: string[];
   clientNote: string | null;
+  confirmEmailSubject: string | null;
+  confirmEmailMessage: string | null;
+  reminderEmailSubject: string | null;
+  reminderEmailMessage: string | null;
+  emailShowPrice: boolean;
   receptionistEnabled: boolean;
   receptionistTone: string | null;
   receptionistTermsAcceptedAt: Date | null;
@@ -2118,6 +2190,11 @@ function serializeShop(shop: {
     bookingPolicyText: shop.bookingPolicyText,
     bookingPolicyChecklist: shop.bookingPolicyChecklist,
     clientNote: shop.clientNote,
+    confirmEmailSubject: shop.confirmEmailSubject,
+    confirmEmailMessage: shop.confirmEmailMessage,
+    reminderEmailSubject: shop.reminderEmailSubject,
+    reminderEmailMessage: shop.reminderEmailMessage,
+    emailShowPrice: shop.emailShowPrice,
     receptionistEnabled: shop.receptionistEnabled,
     receptionistTone: shop.receptionistTone,
     receptionistTermsAcceptedAt: shop.receptionistTermsAcceptedAt?.toISOString() ?? null,

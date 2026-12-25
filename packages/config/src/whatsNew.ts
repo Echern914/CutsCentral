@@ -36,6 +36,16 @@ export interface WhatsNewEntry {
 /** Newest first. New entries go at the TOP. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-24-client-emails-your-words",
+    date: "2026-12-24",
+    kind: "feature",
+    title: "Client emails: the price, and your own words",
+    body:
+      "Confirmation and reminder emails now show the price a client booked at and anything they've paid. Write your " +
+      "own subject and message too: Booking, Settings, Emails to clients. Bookings made in Acuity or Square get your " +
+      "reminder message, without the price.",
+  },
+  {
     id: "2026-12-24-day-price-matches-times",
     date: "2026-12-24",
     kind: "fix",

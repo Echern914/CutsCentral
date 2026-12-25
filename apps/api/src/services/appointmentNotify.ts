@@ -12,7 +12,11 @@ import {
   buildSyncedVisitReminderEmail,
   formatApptDayAt,
   formatApptTime,
+  type EmailPrice,
 } from "../messaging/templates.js";
+import { appointmentPaymentSnapshot, SERVICE_PAYMENT_PURPOSES } from "../engines/appointmentPayment.js";
+import { snapshotOf } from "../engines/addOns.js";
+import { clientFacingPrice } from "../engines/bookedPrice.js";
 import { getMessageProvider, smsEnabled } from "../messaging/twilio.js";
 import { emailDispatchMode, emailEnabled, sendEmail } from "../messaging/email.js";
 import { appointmentDeepLink } from "./barberNotify.js";
@@ -73,6 +77,13 @@ const SHOP_SELECT = {
   // The owner's note for clients ("Please arrive 10 minutes early"): on the
   // confirmation and reminder EMAILS, never the texts (config/clientNote.ts).
   clientNote: true,
+  // The owner's own subject and message on those two emails, and whether they
+  // show the price (config/clientEmails.ts).
+  confirmEmailSubject: true,
+  confirmEmailMessage: true,
+  reminderEmailSubject: true,
+  reminderEmailMessage: true,
+  emailShowPrice: true,
 } as const;
 
 type ApptShop = {
@@ -90,6 +101,11 @@ type ApptShop = {
   addressRegion: string | null;
   addressPostal: string | null;
   clientNote: string | null;
+  confirmEmailSubject: string | null;
+  confirmEmailMessage: string | null;
+  reminderEmailSubject: string | null;
+  reminderEmailMessage: string | null;
+  emailShowPrice: boolean;
 };
 
 type ApptClient = {
@@ -276,7 +292,19 @@ async function loadAppointment(shopId: string, appointmentId: string) {
         groupId: true,
         firstName: true,
         email: true, // what the booker typed (preferred email target)
-        service: { select: { name: true } },
+        // The price on the email: what this booking was made at, with its
+        // extras, and what has been paid toward it (emailPriceFor).
+        priceAtBooking: true,
+        addOns: true,
+        paidAmount: true,
+        paidMethod: true,
+        paidAt: true,
+        payments: {
+          where: { purpose: { in: [...SERVICE_PAYMENT_PURPOSES] } },
+          select: { status: true, amount: true, capturedAmount: true, refundedAmount: true },
+        },
+        offerRedemption: { select: { listPriceCents: true, discountCents: true } },
+        service: { select: { name: true, price: true } },
         staff: { select: { name: true } },
         client: {
           select: {
@@ -293,6 +321,41 @@ async function loadAppointment(shopId: string, appointmentId: string) {
   );
   if (!appt || !appt.client) return null;
   return { shop, appt };
+}
+
+/**
+ * What one booking costs, for its email. A barber: "I need that email to have
+ * the price of their service, since not everyone has the app".
+ *
+ * 🔴 THE BOOKING'S OWN PRICE, never the menu's: a special, a holiday price, a
+ * discount code and the extras are all in priceAtBooking already. What is paid
+ * comes from the one payment reader (engines/appointmentPayment.ts), so a
+ * client who paid at booking is never told the full price as if it were owed.
+ *
+ * Null = say nothing: the shop turned it off, or the visit has no price of its
+ * own (engines/bookedPrice.ts - extras alone are not the price).
+ */
+function emailPriceFor(shop: ApptShop, appt: LoadedAppt, label?: string): EmailPrice | null {
+  if (!shop.emailShowPrice) return null;
+  const price = clientFacingPrice(appt);
+  if (price === null) return null;
+  const money = appointmentPaymentSnapshot({
+    price,
+    payments: appt.payments,
+    chairPaid: appt.paidAmount === null ? null : Number(appt.paidAmount),
+    chairMethod: appt.paidMethod,
+    chairCheckedOut: appt.paidAt !== null,
+    external: false,
+  });
+  if (money.totalCents === null) return null;
+  return {
+    totalCents: money.totalCents,
+    label: label ?? null,
+    addOns: snapshotOf(appt.addOns).map((a) => a.name),
+    paidOnlineCents: money.onlineCents,
+    paidInPersonCents: money.inPersonCents,
+    remainingCents: money.remainingCents,
+  };
 }
 
 /**
@@ -455,13 +518,23 @@ async function notifyAppointmentConfirmationImpl(params: {
                 select: {
                   firstName: true,
                   startsAt: true,
-                  service: { select: { name: true } },
+                  priceAtBooking: true,
+                  addOns: true,
+                  offerRedemption: { select: { listPriceCents: true, discountCents: true } },
+                  service: { select: { name: true, price: true } },
                 },
                 orderBy: { startsAt: "asc" },
               });
               if (members.length < 2) return null;
+              const prices = members.map(clientFacingPrice);
               return {
                 count: members.length,
+                // The whole party's price, or none at all: a sum that skipped
+                // a member priced in the shop would read as the full bill.
+                totalCents: prices.reduce<number | null>(
+                  (sum, p) => (sum === null || p === null ? null : sum + Math.round(p * 100)),
+                  0,
+                ),
                 lines: members.map(
                   (m) =>
                     `${m.firstName} - ${m.service?.name ?? "Appointment"} - ${formatApptTime(
@@ -472,10 +545,19 @@ async function notifyAppointmentConfirmationImpl(params: {
               };
             })
           : null;
+        const price = group
+          ? shop.emailShowPrice && group.totalCents !== null
+            ? { totalCents: group.totalCents, label: `Price for all ${group.count}` }
+            : null
+          : // One date's price: the other visits of a repeat can cost
+            // something else (a holiday, a weekday price).
+            emailPriceFor(shop, appt, series && series.confirmed > 1 ? "Price for this visit" : undefined);
         const email = buildAppointmentConfirmationEmail({
           address: shop,
           group,
           series,
+          price,
+          wording: { subject: shop.confirmEmailSubject, message: shop.confirmEmailMessage },
           firstName: appt.firstName,
           shopName: shop.name,
           serviceName: appt.service.name,
@@ -845,6 +927,10 @@ export async function notifyAppointmentReminder(params: {
           manageToken: appt.manageToken,
           clientNote: shop.clientNote,
           moreRightAfter: params.moreRightAfter,
+          // The first of a back-to-back run is one of several: its price alone
+          // would read as the bill for all of them.
+          price: (params.moreRightAfter ?? 0) > 0 ? null : emailPriceFor(shop, appt),
+          wording: { subject: shop.reminderEmailSubject, message: shop.reminderEmailMessage },
         });
         const sent = await sendAppointmentEmail({
           shopId: shop.id,
@@ -1005,6 +1091,11 @@ export async function notifySyncedVisitReminder(params: {
             visit.customerCanReschedule && visit.customerManageUrl
               ? visit.customerManageUrl
               : null,
+          // The shop's own reminder words cover these clients too: for a shop
+          // whose calendar lives in Acuity or Square, this is the only one of
+          // the two emails we send. No price - what they charged or already
+          // took for it is their record, not ours.
+          wording: { subject: shop.reminderEmailSubject, message: shop.reminderEmailMessage },
         });
         const sent = await sendAppointmentEmail({
           shopId: shop.id,

@@ -8,6 +8,14 @@ import {
   type ShopAddressInput,
 } from "@chairback/config";
 import { clientNoteHeading, normalizeClientNote } from "@chairback/config/clientNote";
+import {
+  DEFAULT_CLIENT_EMAILS,
+  fillEmailTokens,
+  normalizeEmailMessage,
+  normalizeEmailSubject,
+  type EmailTokenValues,
+} from "@chairback/config/clientEmails";
+import { formatMovePriceCents } from "@chairback/config/shopPolicy";
 
 const env = apiEnv();
 
@@ -15,6 +23,103 @@ const env = apiEnv();
 function clientNoteText(shopName: string, raw: string | null | undefined): string {
   const note = normalizeClientNote(raw);
   return note ? `${clientNoteHeading(shopName)}:\n${note}\n\n` : "";
+}
+
+/**
+ * What a booking costs, as its emails say it. Built by the caller from the
+ * booking's own rows (services/appointmentNotify.ts), never from today's menu:
+ * it is the price the client booked at.
+ */
+export interface EmailPrice {
+  totalCents: number;
+  /** "Price" when absent; a party says "Price for all 3". */
+  label?: string | null;
+  /** The booking's extras, already inside the total. */
+  addOns?: string[];
+  /** Collected online already. */
+  paidOnlineCents?: number;
+  /** Collected in person already: a checkout can happen before the visit. */
+  paidInPersonCents?: number;
+  /** Still owed at the visit; only said when something has been paid. */
+  remainingCents?: number | null;
+}
+
+/** The lines under the price: what is in it, and what is already paid. */
+function emailPriceNotes(price: EmailPrice): string[] {
+  const notes: string[] = [];
+  if (price.addOns && price.addOns.length > 0) notes.push(`Includes ${price.addOns.join(", ")}`);
+  const inPerson = price.paidInPersonCents ?? 0;
+  const paid = (price.paidOnlineCents ?? 0) + inPerson;
+  if (paid > 0) {
+    // "Online" only when every cent of it was.
+    const how = inPerson > 0 ? "paid" : "paid online";
+    const left = price.remainingCents ?? 0;
+    // 🔴 PAID IN FULL IS MEASURED, never read off "nothing left": a checked-out
+    // booking owes 0 even when its deposit is all we hold (part of it was
+    // refunded, or the shop let the rest go).
+    notes.push(
+      paid >= price.totalCents
+        ? how.charAt(0).toUpperCase() + how.slice(1)
+        : `${formatMovePriceCents(paid)} ${how}` + (left > 0 ? `, ${formatMovePriceCents(left)} left to pay` : ""),
+    );
+  }
+  return notes;
+}
+
+/** The price's plain-text twin: "" when there is none to show. */
+function emailPriceText(price: EmailPrice | null | undefined): string {
+  if (!price) return "";
+  const notes = emailPriceNotes(price);
+  return (
+    `${price.label ?? "Price"}: ${formatMovePriceCents(price.totalCents)}` +
+    (notes.length > 0 ? ` (${notes.join("; ")})` : "") +
+    "\n\n"
+  );
+}
+
+/** The shop's own subject and opening message (config/clientEmails.ts). Null = ours. */
+export interface EmailWording {
+  subject?: string | null;
+  message?: string | null;
+}
+
+/** What a shop's wording can name, for one booking. */
+function emailTokenValues(p: {
+  firstName: string | null;
+  serviceName: string;
+  shopName: string;
+  staffName?: string | null;
+  startsAt: Date;
+  timezone: string;
+}): EmailTokenValues {
+  const { day, time } = apptDayAndTime(p.startsAt, p.timezone);
+  return {
+    firstName: p.firstName?.trim() || "there",
+    service: p.serviceName,
+    staff: p.staffName?.trim() || p.shopName,
+    day,
+    time,
+    shop: p.shopName,
+  };
+}
+
+/**
+ * A reminder's subject and opening message, for a booking made here and for one
+ * synced from the shop's own calendar alike. `message` null = our wording.
+ */
+function reminderWording(
+  p: Parameters<typeof emailTokenValues>[0] & { wording?: EmailWording | null },
+): { subject: string; message: string | null; tokens: EmailTokenValues } {
+  const tokens = emailTokenValues(p);
+  const custom = normalizeEmailMessage(p.wording?.message);
+  return {
+    subject:
+      normalizeEmailSubject(
+        fillEmailTokens(normalizeEmailSubject(p.wording?.subject) ?? DEFAULT_CLIENT_EMAILS.reminder.subject, tokens),
+      ) ?? "Appointment reminder",
+    message: custom === null ? null : fillEmailTokens(custom, tokens),
+    tokens,
+  };
 }
 
 /** Placeholders a barber can use in a custom SMS template. */
@@ -368,6 +473,15 @@ export function formatApptTime(at: Date, timezone: string): string {
  * sentence rather than a field.
  */
 export function formatApptDayAt(at: Date, timezone: string): string {
+  const { day, time } = apptDayAndTime(at, timezone);
+  return time ? `${day} at ${time}` : day;
+}
+
+/**
+ * "Tue, Oct 28" and "3:00 PM" in the SHOP's zone. A zone the runtime does not
+ * know gives the whole UTC string as the day and no time, never a throw.
+ */
+function apptDayAndTime(at: Date, timezone: string): { day: string; time: string } {
   try {
     const day = new Intl.DateTimeFormat("en-US", {
       timeZone: timezone,
@@ -380,9 +494,9 @@ export function formatApptDayAt(at: Date, timezone: string): string {
       hour: "numeric",
       minute: "2-digit",
     }).format(at);
-    return `${day} at ${time}`;
+    return { day, time };
   } catch {
-    return at.toUTCString();
+    return { day: at.toUTCString(), time: "" };
   }
 }
 
@@ -543,6 +657,8 @@ function appointmentEmailHtml(params: {
    * breaks become <br>. Null/blank renders nothing.
    */
   clientNote?: string | null;
+  /** What it costs, inside the details card. Null = not shown. */
+  price?: EmailPrice | null;
 }): string {
   const withWhom = params.staffName
     ? `<div style="color:#71717a;font-size:14px;margin-top:2px">with ${escapeHtml(params.staffName)}</div>`
@@ -573,6 +689,17 @@ function appointmentEmailHtml(params: {
         }
       </div>`
       : "";
+  // The price sits with the time and the place: the other thing people open
+  // the email to check.
+  const priceBlock = params.price
+    ? `<div style="border-top:1px solid #2a2a2a;margin-top:12px;padding-top:12px">
+        <div style="color:#71717a;font-size:12px;letter-spacing:.04em;text-transform:uppercase">${escapeHtml(params.price.label ?? "Price")}</div>
+        <div style="color:#fafafa;font-size:16px;font-weight:600;margin-top:4px">${escapeHtml(formatMovePriceCents(params.price.totalCents))}</div>
+        ${emailPriceNotes(params.price)
+          .map((n) => `<div style="color:#a1a1aa;font-size:13px;line-height:1.5;margin-top:2px">${escapeHtml(n)}</div>`)
+          .join("")}
+      </div>`
+    : "";
   const footer = params.manageUrl
     ? `<a href="${escapeAttr(params.manageUrl)}" style="display:inline-block;background:#D4AF37;color:#0f0f0f;font-size:15px;font-weight:700;text-decoration:none;padding:13px 22px;border-radius:10px">Reschedule or cancel</a>
       <p style="color:#71717a;font-size:12px;line-height:1.5;margin:16px 0 0">Pick a new time yourself — no need to call or reply.</p>`
@@ -604,12 +731,16 @@ function appointmentEmailHtml(params: {
     <div style="padding:28px 28px 8px">
       <div style="color:#D4AF37;font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase">${escapeHtml(params.shopName)}</div>
       <h1 style="color:#fafafa;font-size:20px;font-weight:700;margin:10px 0 6px">${escapeHtml(params.heading)}</h1>
-      <p style="color:#a1a1aa;font-size:15px;line-height:1.5;margin:0">${escapeHtml(params.intro)}</p>
+      <p style="color:#a1a1aa;font-size:15px;line-height:1.5;margin:0">${params.intro
+        .split("\n")
+        .map((l) => escapeHtml(l))
+        .join("<br>")}</p>
     </div>
     <div style="margin:16px 28px;padding:16px 18px;background:#0f0f0f;border:1px solid #2a2a2a;border-radius:12px">
       <div style="color:#fafafa;font-size:16px;font-weight:600">${escapeHtml(params.serviceName)}</div>
       ${withWhom}
       <div style="color:#D4AF37;font-size:15px;font-weight:600;margin-top:8px">${escapeHtml(params.when)}</div>
+      ${priceBlock}
       ${whereBlock}
     </div>
     ${noteBlock}
@@ -691,6 +822,13 @@ export function buildAppointmentConfirmationEmail(params: {
    * or party summary with it (those describe the original booking).
    */
   moved?: boolean;
+  /** What it costs. Null/absent = not shown (unpriced, or the shop turned it off). */
+  price?: EmailPrice | null;
+  /**
+   * The shop's own subject and message. NOT used on a move: that email exists
+   * to say the time changed, and "You're booked!" over a new time would hide it.
+   */
+  wording?: EmailWording | null;
 }): EmailCopy {
   const when = formatApptTime(params.startsAt, params.timezone);
   const moved = params.moved === true;
@@ -755,16 +893,31 @@ export function buildAppointmentConfirmationEmail(params: {
     </div>`
     : "";
 
-  return {
-    // A party gets its own subject: naming one service when three people are
+  // On a move both stay ours: see `wording` above.
+  const customMessage = moved ? null : normalizeEmailMessage(params.wording?.message);
+  const tokens = emailTokenValues({
+    ...params,
+    // A party is named by its size: one service's name when three people are
     // booked would understate what the customer is opening.
+    serviceName: grp ? `${grp.count} appointments` : params.serviceName,
+  });
+  const message = customMessage === null ? null : fillEmailTokens(customMessage, tokens);
+
+  return {
     subject: moved
       ? `Your appointment moved: ${movedWhen}`
-      : grp
-        ? `Booking confirmed: ${grp.count} appointments at ${params.shopName}`
-        : `Booking confirmed: ${params.serviceName} at ${params.shopName}`,
+      : // Cleaned again once filled: a name the client typed is in it now.
+        (normalizeEmailSubject(
+          fillEmailTokens(
+            normalizeEmailSubject(params.wording?.subject) ?? DEFAULT_CLIENT_EMAILS.confirmation.subject,
+            tokens,
+          ),
+        ) ?? "Booking confirmed"),
     text:
-      (moved
+      (message !== null
+        ? // Their words may not name the service or the time, so the facts follow.
+          `${message}\n\n${tokens.service}${withWhom}\n${when}\n`
+        : moved
         ? `Hi ${who}, your ${params.serviceName} at ${params.shopName} has moved. It's now ${movedWhen}${withWhom}.\n`
         : grp
           ? `Hi ${who}, your group is booked at ${params.shopName}${withWhom}, starting ${when}.\n`
@@ -772,6 +925,7 @@ export function buildAppointmentConfirmationEmail(params: {
       groupText +
       seriesText +
       `\n` +
+      emailPriceText(params.price) +
       (address ? `Where: ${address}\n\n` : "") +
       clientNoteText(params.shopName, params.clientNote) +
       `Add to calendar: ${calendarUrl}\n` +
@@ -782,9 +936,10 @@ export function buildAppointmentConfirmationEmail(params: {
       heading: moved ? "Your appointment moved" : "You're booked",
       intro: moved
         ? `Hi ${who}, your appointment has moved. Here are the new details:`
-        : grp
-          ? `Hi ${who}, your group is confirmed. Here is the whole visit:`
-          : `Hi ${who}, your appointment is confirmed. Here are the details:`,
+        : (message ??
+          (grp
+            ? `Hi ${who}, your group is confirmed. Here is the whole visit:`
+            : fillEmailTokens(DEFAULT_CLIENT_EMAILS.confirmation.message, tokens))),
       // A booking is never BOTH a party and a standing appointment (a group is
       // one visit; a series repeats), so concatenating is safe and keeps the
       // template from growing a second slot it does not need.
@@ -799,6 +954,7 @@ export function buildAppointmentConfirmationEmail(params: {
       appStoreUrl: MOBILE_APP.appStoreUrl,
       address: params.address,
       clientNote: params.clientNote,
+      price: params.price,
     }),
   };
 }
@@ -1079,23 +1235,31 @@ export function buildAppointmentReminderEmail(params: {
   clientNote?: string | null;
   /** The first of a back-to-back run: how many more follow it. */
   moreRightAfter?: number;
+  /** What it costs. Null/absent = not shown. */
+  price?: EmailPrice | null;
+  /** The shop's own subject and message (config/clientEmails.ts). */
+  wording?: EmailWording | null;
 }): EmailCopy {
   const when = formatApptTime(params.startsAt, params.timezone);
   const manageUrl = `${env.APP_BASE_URL}/book/manage/${params.manageToken}`;
   const who = params.firstName ?? "there";
   const address = params.address ? formatShopAddress(params.address) : null;
   const more = moreRightAfterText(params.moreRightAfter);
+  const { subject, message, tokens } = reminderWording(params);
   return {
-    subject: `Reminder: ${params.serviceName} at ${params.shopName}`,
+    subject,
     text:
-      `Reminder, ${who}: your ${params.serviceName} at ${params.shopName} is ${when}${more}. See you then!\n\n` +
+      (message !== null
+        ? `${message}\n\n${params.serviceName}${params.staffName ? ` with ${params.staffName}` : ""}\n${when}${more}\n\n`
+        : `Reminder, ${who}: your ${params.serviceName} at ${params.shopName} is ${when}${more}. See you then!\n\n`) +
+      emailPriceText(params.price) +
       (address ? `Where: ${address}\n\n` : "") +
       clientNoteText(params.shopName, params.clientNote) +
       `Reschedule or cancel: ${manageUrl}\n\n` +
       `Keep your appointments and rewards in one place - get the ChairBack app: ${MOBILE_APP.appStoreUrl}`,
     html: appointmentEmailHtml({
       heading: "See you soon",
-      intro: `Hi ${who}, this is a reminder about your upcoming appointment:`,
+      intro: message ?? fillEmailTokens(DEFAULT_CLIENT_EMAILS.reminder.message, tokens),
       shopName: params.shopName,
       serviceName: params.serviceName,
       when: `${when}${more}`,
@@ -1104,6 +1268,7 @@ export function buildAppointmentReminderEmail(params: {
       appStoreUrl: MOBILE_APP.appStoreUrl,
       address: params.address,
       clientNote: params.clientNote,
+      price: params.price,
     }),
   };
 }
@@ -1151,22 +1316,27 @@ export function buildSyncedVisitReminderEmail(params: {
    * passed ONLY when that provider also says the customer may reschedule it.
    */
   manageUrl?: string | null;
+  /** The shop's own subject and message, as on the native reminder. */
+  wording?: EmailWording | null;
 }): EmailCopy {
   const when = formatApptTime(params.startsAt, params.timezone);
   const who = params.firstName ?? "there";
   const service = params.serviceName ?? "Appointment";
   const what = params.serviceName ? `your ${params.serviceName}` : "your appointment";
+  const { subject, message, tokens } = reminderWording({ ...params, serviceName: service });
   return {
-    subject: `Reminder: ${service} at ${params.shopName}`,
+    subject,
     text:
-      `Reminder, ${who}: ${what} at ${params.shopName} is ${when}. See you then!\n\n` +
+      (message !== null
+        ? `${message}\n\n${service}\n${when}\n\n`
+        : `Reminder, ${who}: ${what} at ${params.shopName} is ${when}. See you then!\n\n`) +
       // The action first when there is one, the app second - a customer who
       // opened this to change a time should not have to read past an advert.
       (params.manageUrl ? `Reschedule or cancel: ${params.manageUrl}\n\n` : "") +
       `Keep your appointments and rewards in one place - get the ChairBack app: ${MOBILE_APP.appStoreUrl}`,
     html: appointmentEmailHtml({
       heading: "See you soon",
-      intro: `Hi ${who}, this is a reminder about your upcoming appointment:`,
+      intro: message ?? fillEmailTokens(DEFAULT_CLIENT_EMAILS.reminder.message, tokens),
       shopName: params.shopName,
       serviceName: service,
       when,

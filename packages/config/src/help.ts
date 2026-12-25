@@ -2162,6 +2162,22 @@ When the trial ends your shop stops taking bookings until you pick a plan, start
     action: { label: "Open booking settings", featureId: "booking-policies" },
   },
   {
+    // A barber, 2026-12: "we need a way for people to customize the email,
+    // similar to Acuity".
+    // 🔴 The q and keywords avoid "clients", "change", "reminder" and "show":
+    // each took a question off the entry that owns it ("change my email
+    // address", "reminder email", "show price").
+    id: "email-wording",
+    q: "Can I put the confirmation email in my own words?",
+    a: "Yes. Booking → Settings → Emails to clients. Pick Confirmation or Reminder, then change the subject and the message. The buttons under the box add things we fill in for each client, like their first name, the service, the day and the time. Tap Preview to see the real email before you save.\n\nThe service, time, price, location and the button to move or cancel are always added under your message, so you can't leave them out by accident. Untick Show the price if you'd rather not have it on there.\n\nWhen a booking is moved, that email stays in our words, so the new time can't be missed.\n\nBookings that live in your Acuity or Square calendar get your reminder message with just the service and the time. Acuity or Square sends those confirmations.",
+    keywords: [
+      "customize email", "customise email", "custom email", "edit the email", "email wording",
+      "email template", "email subject", "price on the email", "personalize the email",
+    ],
+    category: "booking",
+    action: { label: "Open booking settings", featureId: "booking-policies" },
+  },
+  {
     // A barber, 2026-09-29: "a service that is NOT visible to clients and only
     // me ... tap the eye icon to turn it off" (Acuity's "Private" types).
     id: "hidden-service",

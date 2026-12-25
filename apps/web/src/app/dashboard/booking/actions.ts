@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import type { ClientEmailKind } from "@chairback/config/clientEmails";
 import type { BookingModeKey } from "@chairback/config/constants";
 import type { ServiceVisibility } from "@chairback/config/serviceVisibility";
 import type {
@@ -125,6 +126,31 @@ export async function saveBookingPolicyAction(input: {
  */
 export async function saveClientNoteAction(clientNote: string | null): Promise<Result> {
   return done(await apiSend("PATCH", "/api/shops/me", { clientNote }));
+}
+
+/** The shop's own words on the emails clients get (config/clientEmails.ts). null = ours. */
+export interface ClientEmailSettings {
+  confirmEmailSubject: string | null;
+  confirmEmailMessage: string | null;
+  reminderEmailSubject: string | null;
+  reminderEmailMessage: string | null;
+  emailShowPrice: boolean;
+}
+
+/** Only what changed: a field that isn't sent stays as it is on the shop. */
+export async function saveClientEmailsAction(input: Partial<ClientEmailSettings>): Promise<Result> {
+  return done(await apiSend("PATCH", "/api/shops/me", input));
+}
+
+/** The email as a client would get it, with this wording. Saves and sends nothing. null = failed. */
+export async function previewClientEmailAction(input: {
+  kind: ClientEmailKind;
+  subject: string | null;
+  message: string | null;
+  showPrice: boolean;
+}): Promise<{ subject: string; html: string } | null> {
+  const res = await apiSend<{ subject: string; html: string }>("POST", "/api/shops/me/email-preview", input);
+  return res.ok && res.data ? res.data : null;
 }
 
 /** "Fill cancellations automatically" - this one field, nothing else. Owner/manager (the API refuses a barber seat). */
