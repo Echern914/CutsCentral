@@ -181,6 +181,25 @@ afterEach(() => {
 async function settled(serviceName = "Regular Service") {
   return screen.findByText(serviceName, {}, { timeout: 8000 });
 }
+/**
+ * Tap DAY in the calendar, once the calendar itself has reached it.
+ *
+ * Not "whichever day is highlighted now": the page moves itself from today to
+ * DAY, and in this file DAY's menu can be up a moment before the highlight. (An
+ * earlier test's click stays in `window.event` - React's development build puts
+ * it there - and that ranks the menu's update above the calendar's.) Tapping
+ * then picked an empty day, and the menu never came back.
+ */
+async function tapTheDay() {
+  const cell = await waitFor(() => {
+    const on = screen
+      .getAllByRole("button")
+      .find((b) => b.getAttribute("aria-pressed") === "true" && /^\d+$/.test((b.textContent ?? "").trim()));
+    expect(on?.textContent?.trim()).toBe(String(Number(DAY.slice(8))));
+    return on!;
+  }, { timeout: 8000 });
+  await act(async () => fireEvent.click(cell));
+}
 const row = () => screen.getByTestId("person-row");
 const chip = (name: string) => within(row()).getByRole("button", { name });
 const times = () =>
@@ -334,10 +353,7 @@ describe("a person with nothing that day", () => {
     render(<BookingClient data={shopData([MARCUS, DRE])} />);
     await settled();
     // A deliberate tap on the day, so the page does not move on by itself.
-    const dayCell = screen
-      .getAllByRole("button")
-      .find((b) => b.getAttribute("aria-pressed") === "true" && /^\d+$/.test((b.textContent ?? "").trim()))!;
-    await act(async () => fireEvent.click(dayCell));
+    await tapTheDay();
     await settled();
 
     await act(async () => fireEvent.click(chip("Dre")));
@@ -358,10 +374,7 @@ describe("a person with nothing that day", () => {
     }));
     render(<BookingClient data={shopData([MARCUS, DRE], { waitlistEnabled: true })} />);
     await settled();
-    const dayCell = screen
-      .getAllByRole("button")
-      .find((b) => b.getAttribute("aria-pressed") === "true" && /^\d+$/.test((b.textContent ?? "").trim()))!;
-    await act(async () => fireEvent.click(dayCell));
+    await tapTheDay();
     await settled();
     await act(async () => fireEvent.click(chip("Dre")));
     await act(async () =>
