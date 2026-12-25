@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@chairback/db";
@@ -148,7 +149,8 @@ describe("shop subdomains", () => {
 
   it("a name nobody holds, or a reserved one, is not found", async () => {
     setFlag(true);
-    expect((await byDomain(`nobody-${randomToken(4).toLowerCase()}.getchairback.com`)).status).toBe(404);
+    // Hex, not randomToken: its "_" is not a host name, so 1 run in 13 got a 400.
+    expect((await byDomain(`nobody-${randomBytes(4).toString("hex")}.getchairback.com`)).status).toBe(404);
     expect((await byDomain("www.getchairback.com")).status).toBe(404);
     expect((await byDomain("api.getchairback.com")).status).toBe(404);
   });
