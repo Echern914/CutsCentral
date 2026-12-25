@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { BookShopData } from "./page";
 
 /**
@@ -250,16 +250,10 @@ describe("prices keep their cents in the day view", () => {
       ]) as never,
     );
     render(<BookingClient data={shopData({ price: 22.5 })} />);
-    // Read together: the page loads a day, then may move to the soonest open
-    // one, and the prices step aside for "Checking the day's openings" between.
-    await waitFor(
-      () => {
-        const text = document.body.textContent ?? "";
-        expect(text).not.toMatch(/\$22\.5(?!0)/);
-        // The day card's price, the window chip's and the special's.
-        expect((text.match(/\$22\.50/g) ?? []).length).toBeGreaterThanOrEqual(3);
-      },
-      { timeout: 3000 },
-    );
+    await screen.findAllByText(/\$22\.50/, {}, { timeout: 3000 });
+    const text = document.body.textContent ?? "";
+    expect(text).not.toMatch(/\$22\.5(?!0)/);
+    // The day card's price, the window chip's and the special's.
+    expect((text.match(/\$22\.50/g) ?? []).length).toBeGreaterThanOrEqual(3);
   });
 });
