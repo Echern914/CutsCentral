@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import type { BookShopData } from "./page";
-import { dayPriceLabel } from "./dayPrice";
+import { dayPriceLabel, timePriceLabel } from "./dayPrice";
 
 /**
  * THE ROW'S PRICE MATCHES THE TIMES UNDER IT. A barber made a whole Friday
@@ -66,6 +66,27 @@ describe("dayPriceLabel", () => {
     expect(dayPriceLabel({ price: 60, slots: [{}, { price: null }] })).toBe("$60");
     // Unpriced service, but every time today is a priced special.
     expect(dayPriceLabel({ price: null, slots: [special(100)] })).toBe("$100");
+  });
+});
+
+describe("timePriceLabel", () => {
+  it("one price all day: ordinary times stay bare, the row says it", () => {
+    expect(timePriceLabel({ price: 60, slots: [{}, {}] }, {})).toBeNull();
+  });
+
+  it("🔴 the row is a range: every ordinary time says its own price", () => {
+    // "$40-$100" names both specials and not the $60 most times cost.
+    const day = { price: 60, slots: [special(40), {}, special(100)] };
+    expect(dayPriceLabel(day)).toBe("$40-$100");
+    expect(timePriceLabel(day, {})).toBe("$60");
+    // A special prints its own label and price already.
+    expect(timePriceLabel(day, special(40))).toBeNull();
+  });
+
+  it("a time-of-day price shows whatever the row says, and an unpriced time never gets one", () => {
+    expect(timePriceLabel({ price: 45, slots: [{ price: 65 }] }, { price: 65 })).toBe("$65");
+    expect(timePriceLabel({ price: 45, slots: [{}, { price: null }] }, { price: null })).toBeNull();
+    expect(timePriceLabel({ price: null, slots: [{}, special(100)] }, {})).toBeNull();
   });
 });
 
@@ -167,6 +188,27 @@ describe("the service row on the booking page", () => {
         expect(container.querySelector('[data-qa="day-row-price"]')?.textContent).toBe("$100");
         expect(container.textContent).toContain("Special day · $100");
         expect(container.textContent).not.toContain("$60");
+      },
+      { timeout: 3000 },
+    );
+  });
+
+  it("🔴 a $40 and a $100 special around ordinary times: the ordinary ones say $60", async () => {
+    const day = (await vi.mocked(actions.getDayBundlesAction)({} as never)) as unknown as {
+      data: { ungrouped: { slots: unknown[] }[] };
+    };
+    day.data.ungrouped[0]!.slots = [
+      { startsAt: at(15), staffIds: ["stf_1"], targeted: { id: "tsl_a", price: 40, label: "Early bird" } },
+      { startsAt: at(16), staffIds: ["stf_1"] },
+      { startsAt: at(20), staffIds: ["stf_1"], targeted: { id: "tsl_b", price: 100, label: "After hours" } },
+    ];
+    vi.mocked(actions.getDayBundlesAction).mockResolvedValue(day as never);
+    const { container } = render(<BookingClient data={data} />);
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-qa="day-row-price"]')?.textContent).toBe("$40-$100");
+        const ordinary = [...container.querySelectorAll("button")].find((b) => b.textContent?.startsWith("4:00"));
+        expect(ordinary?.textContent).toContain("$60");
       },
       { timeout: 3000 },
     );

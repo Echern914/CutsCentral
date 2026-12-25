@@ -100,7 +100,7 @@ import {
 } from "./savedCardDevice";
 import { groupsToAutoExpand } from "./autoExpand";
 import { dayHasTimes, dayMenuGroups } from "./dayMenu";
-import { dayPriceLabel } from "./dayPrice";
+import { dayPriceLabel, timePriceLabel } from "./dayPrice";
 import { revealElement } from "./reveal";
 import { ClientNoteBlock } from "../ClientNoteBlock";
 import { ShopLocationBooked, ShopLocationLine } from "./ShopLocation";
@@ -1348,10 +1348,11 @@ export function BookingClient({
                       serviceId === svc.id &&
                       (slotTargeted?.id ?? null) === (s.targeted?.id ?? null);
                     // A time-of-day window's own price/length (the API attaches
-                    // these only when they differ from the day-level card).
+                    // these only when they differ from the day-level card), and
+                    // every time's price once the row above is a range.
                     const windowNote = !s.targeted
                       ? [
-                          s.price !== undefined && s.price !== null ? formatPrice(s.price) : null,
+                          timePriceLabel(svc, s),
                           s.durationMin !== undefined ? `${s.durationMin} min` : null,
                         ]
                           .filter(Boolean)

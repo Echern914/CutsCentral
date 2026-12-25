@@ -23,17 +23,40 @@ interface PricedTime {
   targeted?: { price: number };
 }
 
-export function dayPriceLabel(svc: { price: number | null; slots: PricedTime[] }): string | null {
-  const menu = svc.price === null ? null : formatPrice(svc.price);
-  if (svc.slots.length === 0) return menu;
+interface PricedDay {
+  price: number | null;
+  slots: PricedTime[];
+}
+
+/** The day's lowest and highest price. Null when a time has none, or there are no times. */
+function priceSpan(svc: PricedDay): { min: number; max: number } | null {
+  if (svc.slots.length === 0) return null;
   const prices = svc.slots.map((s) =>
     s.targeted ? s.targeted.price : s.price !== undefined ? s.price : svc.price,
   );
   // A time with no price is priced in the shop. A range that skipped it would
   // promise it a figure, so the row says only what it said before.
   const known = prices.filter((p): p is number => p !== null);
-  if (known.length !== prices.length) return menu;
-  const min = Math.min(...known);
-  const max = Math.max(...known);
-  return min === max ? formatPrice(min) : `${formatPrice(min)}-${formatPrice(max)}`;
+  if (known.length !== prices.length) return null;
+  return { min: Math.min(...known), max: Math.max(...known) };
+}
+
+export function dayPriceLabel(svc: PricedDay): string | null {
+  const span = priceSpan(svc);
+  if (!span) return svc.price === null ? null : formatPrice(svc.price);
+  return span.min === span.max ? formatPrice(span.min) : `${formatPrice(span.min)}-${formatPrice(span.max)}`;
+}
+
+/**
+ * The price to print on an ORDINARY time's button, or null for none.
+ *
+ * Ordinary times normally carry no price: the row says it. Once the row is a
+ * range it no longer does - "$40-$100" over a $60 service names every price
+ * but the one most times cost - so then each time says its own.
+ */
+export function timePriceLabel(svc: PricedDay, time: PricedTime): string | null {
+  if (time.targeted) return null; // a special prints its own label and price
+  if (time.price !== undefined) return time.price === null ? null : formatPrice(time.price);
+  const span = priceSpan(svc);
+  return span && span.min !== span.max && svc.price !== null ? formatPrice(svc.price) : null;
 }
