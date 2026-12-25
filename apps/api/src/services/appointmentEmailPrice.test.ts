@@ -173,16 +173,33 @@ describe("the price on a booking's emails", () => {
       expect((await confirmation(s, a.id)).text).not.toMatch(/\$|Price|[Pp]aid/);
     });
 
+    it("🔴 pricing the service AFTER they booked doesn't turn the extra into the bill", async () => {
+      const s = await unpriced();
+      const a = await book(s, { priceAtBooking: 15, addOns: EXTRA });
+      await prisma.service.update({ where: { id: s.serviceId }, data: { price: 60 } });
+      emails = [];
+      await notifyAppointmentReminder({ shopId: s.shopId, appointmentId: a.id, now: NOW });
+      expect(emails[0]!.text).not.toMatch(/\$|Price/);
+    });
+
+    it("a service that is really free: the extra IS the bill", async () => {
+      const s = await unpriced();
+      await prisma.service.update({ where: { id: s.serviceId }, data: { price: 0 } });
+      const a = await book(s, { priceAtBooking: 15, addOns: EXTRA });
+      expect((await confirmation(s, a.id)).text).toContain("Price: $15 (Includes Beard trim)");
+    });
+
     it("a special put a price on the service itself: that one is said", async () => {
       const s = await unpriced();
       const a = await book(s, { priceAtBooking: 95, addOns: EXTRA });
       expect((await confirmation(s, a.id)).text).toContain("Price: $95 (Includes Beard trim)");
     });
 
-    async function discounted(s: Shop, listPriceCents: number, discountCents: number) {
-      const a = await book(s, { priceAtBooking: (listPriceCents - discountCents) / 100, addOns: EXTRA });
+    async function discounted(s: Shop, listPriceCents: number, discountCents: number, now: Record<string, unknown> = {}) {
+      const a = await book(s, { priceAtBooking: (listPriceCents - discountCents) / 100, addOns: EXTRA, ...now });
       const offer = await prisma.offer.create({
-        data: { shopId: s.shopId, code: "WELCOME", kind: "AMOUNT_OFF", amountOffCents: discountCents },
+        // A code can take nothing off (it discounts the service, not the extras).
+        data: { shopId: s.shopId, code: "WELCOME", kind: "AMOUNT_OFF", amountOffCents: discountCents || 500 },
         select: { id: true },
       });
       await prisma.offerRedemption.create({
@@ -193,6 +210,15 @@ describe("the price on a booking's emails", () => {
 
     it("a code that took the extra to $0 does not make the visit free", async () => {
       expect(await discounted(await unpriced(), 1500, 1500)).not.toMatch(/\$|Price/);
+    });
+
+    it("🔴 the shop changed the booking after the code: the old record no longer counts", async () => {
+      // The $15 extra was taken off again: nothing priced is left.
+      expect(await discounted(await unpriced(), 1500, 0, { priceAtBooking: 0, addOns: [] })).not.toMatch(/\$|Price/);
+    });
+
+    it("...and a price typed in since is the price", async () => {
+      expect(await discounted(await unpriced(), 0, 0, { priceAtBooking: 80, addOns: [] })).toContain("Price: $80");
     });
 
     it("a code on a special that brings it under the extra's price: still the real price", async () => {

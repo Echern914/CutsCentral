@@ -305,6 +305,8 @@ export function BookingManager({
   const groupUnsavedRef = useRef<(() => EditorGuardState) | null>(null);
   // The same, for wording being written on the Settings tab's email card.
   const emailsUnsavedRef = useRef<(() => EditorGuardState) | null>(null);
+  // An Acuity or Square calendar feeds this shop bookings of its own.
+  const synced = connect.acuityConnected || connect.squareConnected;
 
   // "Book appointment" on the Waitlist tab, where the calendar isn't mounted
   // to hear it: switch to the calendar and hand the entry over.
@@ -426,9 +428,11 @@ export function BookingManager({
               minutes early". Blank = nothing shown. */}
           <ClientNoteCard shopName={shop.name} initialNote={shop.clientNote ?? null} toast={toast} />
           {/* The emails those confirmations go out in: their own subject and
-              message, and the price. Not drawn for an API that can't save it. */}
-          {shop.emailShowPrice !== undefined && (
+              message, and the price. Not drawn for an API that can't save it,
+              or for a shop that only links out: we email none of its clients. */}
+          {shop.emailShowPrice !== undefined && (shop.bookingMode !== "link" || synced) && (
             <ClientEmailsCard
+              calendar={shop.bookingMode !== "native" ? "elsewhere" : synced ? "both" : "here"}
               initial={{
                 confirmEmailSubject: shop.confirmEmailSubject ?? null,
                 confirmEmailMessage: shop.confirmEmailMessage ?? null,

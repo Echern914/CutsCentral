@@ -303,7 +303,7 @@ async function loadAppointment(shopId: string, appointmentId: string) {
           where: { purpose: { in: [...SERVICE_PAYMENT_PURPOSES] } },
           select: { status: true, amount: true, capturedAmount: true, refundedAmount: true },
         },
-        offerRedemption: { select: { listPriceCents: true } },
+        offerRedemption: { select: { listPriceCents: true, discountCents: true } },
         service: { select: { name: true, price: true } },
         staff: { select: { name: true } },
         client: {
@@ -520,7 +520,7 @@ async function notifyAppointmentConfirmationImpl(params: {
                   startsAt: true,
                   priceAtBooking: true,
                   addOns: true,
-                  offerRedemption: { select: { listPriceCents: true } },
+                  offerRedemption: { select: { listPriceCents: true, discountCents: true } },
                   service: { select: { name: true, price: true } },
                 },
                 orderBy: { startsAt: "asc" },

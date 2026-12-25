@@ -141,6 +141,30 @@ describe("saving", () => {
   });
 });
 
+describe("a shop whose calendar is in Acuity or Square", () => {
+  it("🔴 is offered the reminder only: we send none of its confirmations", async () => {
+    render(<ClientEmailsCard initial={NOTHING} toast={vi.fn()} calendar="elsewhere" />);
+    expect(screen.queryByRole("button", { name: "Confirmation" })).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByText(/The booking confirmation comes from Acuity or Square/)).toBeTruthy();
+    expect(subject().value).toBe(DEFAULT_CLIENT_EMAILS.reminder.subject);
+    fireEvent.change(message(), { target: { value: "See you soon!" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(a.save).toHaveBeenCalledWith({ reminderEmailMessage: "See you soon!" }));
+  });
+
+  it("booking here with one synced in as well: both emails, and what the synced ones get", () => {
+    render(<ClientEmailsCard initial={NOTHING} toast={vi.fn()} calendar="both" />);
+    expect(screen.getByRole("button", { name: "Confirmation" })).toBeTruthy();
+    expect(screen.getByText(/Bookings made in Acuity or Square get your reminder message/)).toBeTruthy();
+  });
+
+  it("no synced calendar: not mentioned", () => {
+    open();
+    expect(screen.queryByText(/Acuity/)).toBeNull();
+  });
+});
+
 describe("leaving with something unsaved", () => {
   it("🔴 the page can ask first: a draft is reported, and only while there is one", async () => {
     const unsavedRef: { current: (() => { dirty: boolean; saving: boolean }) | null } = { current: null };
@@ -188,6 +212,19 @@ describe("the words we fill in", () => {
     tab("First name");
     expect(subject().value).toBe("Hi {firstName}, see you soon");
     expect(message().value).toBe(DEFAULT_CLIENT_EMAILS.confirmation.message);
+  });
+
+  it("🔴 after switching emails, a tap goes to the end of THAT message, never glued on", () => {
+    open();
+    fireEvent.focus(subject());
+    tab("Reminder");
+    tab("Day");
+    expect(subject().value).toBe(DEFAULT_CLIENT_EMAILS.reminder.subject);
+    expect(message().value).toBe(`${DEFAULT_CLIENT_EMAILS.reminder.message} {day}`);
+    fireEvent.focus(message());
+    fireEvent.click(screen.getByText("Go back to the standard wording"));
+    tab("Time");
+    expect(message().value).toBe(`${DEFAULT_CLIENT_EMAILS.reminder.message} {time}`);
   });
 
   it("🔴 one we can't fill in is named, and can't be saved", () => {

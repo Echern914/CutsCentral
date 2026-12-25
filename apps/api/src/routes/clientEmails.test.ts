@@ -133,6 +133,21 @@ describe("saving", () => {
 });
 
 describe("the preview", () => {
+  it("🔴 a calendar in Acuity: the reminder its clients really get - no address, note or price", async () => {
+    await prisma.shop.update({ where: { id: shopId }, data: { bookingMode: "acuity" } });
+    try {
+      const res = await preview({ kind: "reminder", message: "See you {day}!", showPrice: true });
+      expect(res.status).toBe(200);
+      expect(res.body.html).toMatch(/See you \w{3}, \w{3} \d+!/);
+      expect(res.body.html).toContain("Standard visit");
+      for (const not of ["$42.50", "Parking out back.", "Reschedule or cancel"]) {
+        expect(res.body.html).not.toContain(not);
+      }
+    } finally {
+      await prisma.shop.update({ where: { id: shopId }, data: { bookingMode: "native" } });
+    }
+  });
+
   it("🔴 the real email: what they typed, their service at its price, their note - and nothing saved", async () => {
     const res = await preview({
       kind: "confirmation",

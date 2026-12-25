@@ -74,14 +74,21 @@ export function normalizeEmailMessage(raw: string | null | undefined): string | 
   return normalizeClientNote(raw);
 }
 
+/** What is left of a token that lost a brace: "{firstName" or "firstName}". */
+const BROKEN = /\{\s*[A-Za-z][^\s{}]*|[^\s{}]*[A-Za-z]\s*\}/g;
+
 /**
- * Anything in {braces} we can't fill in, as typed. A save with one is refused:
- * "Hi {name}" would otherwise reach every client exactly like that.
+ * Anything in {braces} we can't fill in, as typed - and a token missing one of
+ * its braces, one backspace too many. A save with either is refused: "Hi
+ * {name}" would otherwise reach every client exactly like that.
  */
 export function unknownEmailTokens(text: string | null | undefined): string[] {
   const out: string[] = [];
   for (const m of (text ?? "").matchAll(TOKEN)) {
     if (!keyOf(m[1]!) && !out.includes(m[0])) out.push(m[0]);
+  }
+  for (const m of (text ?? "").replace(TOKEN, " ").matchAll(BROKEN)) {
+    if (!out.includes(m[0])) out.push(m[0]);
   }
   return out;
 }

@@ -75,14 +75,23 @@ function toSettings(w: Wording, emailShowPrice: boolean): ClientEmailSettings {
 export function ClientEmailsCard({
   initial,
   toast,
+  calendar = "here",
   unsavedRef,
 }: {
   initial: ClientEmailSettings;
   toast: Toast;
+  /**
+   * Where the shop's bookings live. "elsewhere" = Acuity or Square, which send
+   * their own confirmation: the reminder is the only email of ours those
+   * clients get, so it is the only one offered here. "both" = booked here,
+   * with an Acuity or Square calendar synced in as well.
+   */
+  calendar?: "here" | "both" | "elsewhere";
   /** Lets the page ask before a tab switch unmounts this card with a draft in it. */
   unsavedRef?: MutableRefObject<(() => { dirty: boolean; saving: boolean }) | null>;
 }) {
-  const [kind, setKind] = useState<ClientEmailKind>("confirmation");
+  const remindersOnly = calendar === "elsewhere";
+  const [kind, setKind] = useState<ClientEmailKind>(remindersOnly ? "reminder" : "confirmation");
   const [wording, setWording] = useState<Wording>(() => shown(initial));
   const [showPrice, setShowPrice] = useState(initial.emailShowPrice);
   const [saved, setSaved] = useState<ClientEmailSettings>(initial);
@@ -209,20 +218,30 @@ export function ClientEmailsCard({
     <Card id="client-emails" className="p-5">
       <CardHeader
         title="Emails to clients"
-        subtitle="Put the confirmation and reminder emails in your own words. The service, time, price, address and the button to move or cancel are always added underneath."
+        subtitle={
+          remindersOnly
+            ? "Put the reminder email in your own words. The service and the time are always added underneath. The booking confirmation comes from Acuity or Square."
+            : "Put the confirmation and reminder emails in your own words. The service, time, price, address and the button to move or cancel are always added underneath."
+        }
       />
 
-      <Segmented
-        className="mt-4"
-        size="comfortable"
-        ariaLabel="Which email"
-        options={[
-          { key: "confirmation", label: "Confirmation" },
-          { key: "reminder", label: "Reminder" },
-        ]}
-        value={kind}
-        onChange={setKind}
-      />
+      {!remindersOnly && (
+        <Segmented
+          className="mt-4"
+          size="comfortable"
+          ariaLabel="Which email"
+          options={[
+            { key: "confirmation", label: "Confirmation" },
+            { key: "reminder", label: "Reminder" },
+          ]}
+          value={kind}
+          onChange={(k) => {
+            setKind(k);
+            // The caret was in the OTHER email's box.
+            lastField.current = null;
+          }}
+        />
+      )}
 
       <label className={label} htmlFor="client-email-subject">
         Subject
@@ -288,6 +307,7 @@ export function ClientEmailsCard({
           type="button"
           onClick={() => {
             setWording((w) => ({ ...w, [kind]: { ...DEFAULT_CLIENT_EMAILS[kind] } }));
+            lastField.current = null;
             edited();
           }}
           className="mt-3 min-h-11 text-sm text-muted underline underline-offset-2 transition-colors hover:text-offwhite"
@@ -296,28 +316,33 @@ export function ClientEmailsCard({
         </button>
       )}
 
-      <label className="mt-4 flex min-h-11 cursor-pointer items-start gap-3 border-t border-subtle pt-4">
-        <input
-          type="checkbox"
-          className="mt-0.5 h-5 w-5 shrink-0 accent-gold"
-          checked={showPrice}
-          onChange={(e) => {
-            setShowPrice(e.target.checked);
-            edited();
-          }}
-        />
-        <span className="min-w-0">
-          <span className="block text-sm text-offwhite">Show the price</span>
-          <span className="block text-xs text-muted">
-            On both emails: what they booked at, any extras, and anything they already paid. Reminders for
-            bookings made in Acuity or Square leave it off.
+      {!remindersOnly && (
+        <label className="mt-4 flex min-h-11 cursor-pointer items-start gap-3 border-t border-subtle pt-4">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-5 w-5 shrink-0 accent-gold"
+            checked={showPrice}
+            onChange={(e) => {
+              setShowPrice(e.target.checked);
+              edited();
+            }}
+          />
+          <span className="min-w-0">
+            <span className="block text-sm text-offwhite">Show the price</span>
+            <span className="block text-xs text-muted">
+              On both emails: what they booked at, any extras, and anything they already paid.
+            </span>
           </span>
-        </span>
-      </label>
+        </label>
+      )}
 
-      <p className="mt-3 text-xs text-muted">
-        When you move a booking, the email always says the time changed, in our words.
-      </p>
+      {!remindersOnly && (
+        <p className="mt-3 text-xs text-muted">
+          When you move a booking, the email always says the time changed, in our words.
+          {calendar === "both" &&
+            " Bookings made in Acuity or Square get your reminder message with just the service and the time."}
+        </p>
+      )}
 
       <button
         type="button"

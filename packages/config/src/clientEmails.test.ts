@@ -53,8 +53,15 @@ describe("unknown tokens", () => {
     expect(unknownEmailTokens("{}")).toEqual(["{}"]);
   });
 
-  it("plain text and nothing at all are fine", () => {
-    for (const t of ["See you soon", "", null, undefined]) expect(unknownEmailTokens(t)).toEqual([]);
+  it("🔴 a token that lost a brace is caught: it would go out exactly like that", () => {
+    expect(unknownEmailTokens("Hi {firstName, your appointment is confirmed.")).toEqual(["{firstName,"]);
+    expect(unknownEmailTokens("Hi firstName}, see you {day}")).toEqual(["firstName}"]);
+    // One dropped inside another.
+    expect(unknownEmailTokens("Hi {first{day}Name}")).toEqual(["{first", "Name}"]);
+  });
+
+  it("plain text, a smiley and nothing at all are fine", () => {
+    for (const t of ["See you soon", "See you soon :}", "", null, undefined]) expect(unknownEmailTokens(t)).toEqual([]);
   });
 });
 

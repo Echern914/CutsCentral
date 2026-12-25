@@ -6,6 +6,7 @@ import { wrapEmailHtml } from "../messaging/email.js";
 import {
   buildAppointmentConfirmationEmail,
   buildAppointmentReminderEmail,
+  buildSyncedVisitReminderEmail,
   type EmailPrice,
 } from "../messaging/templates.js";
 import { appointmentWalletEnabled } from "../wallet/appointmentPass.js";
@@ -30,6 +31,7 @@ export async function previewClientEmail(
       select: {
         name: true,
         timezone: true,
+        bookingMode: true,
         industry: true,
         serviceNoun: true,
         clientNote: true,
@@ -74,7 +76,11 @@ export async function previewClientEmail(
   };
   const email =
     input.kind === "reminder"
-      ? buildAppointmentReminderEmail(common)
+      ? shop.bookingMode === "native"
+        ? buildAppointmentReminderEmail(common)
+        : // Bookings that live in Acuity or Square get the shorter reminder: the
+          // service and the time, with no address, note or price to promise.
+          buildSyncedVisitReminderEmail(common)
       : buildAppointmentConfirmationEmail({ ...common, walletPassAvailable: appointmentWalletEnabled() });
   return { subject: email.subject, html: wrapEmailHtml(email.html, email.subject) };
 }
