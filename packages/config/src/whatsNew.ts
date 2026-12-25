@@ -36,6 +36,25 @@ export interface WhatsNewEntry {
 /** Newest first. New entries go at the TOP. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-24-day-price-matches-times",
+    date: "2026-12-24",
+    kind: "fix",
+    title: "A special day's price shows on the service too",
+    body:
+      "On your booking page, a service now shows what that day's times cost. Make a day special at $100 and the " +
+      "service reads $100, not your usual $60. With both kinds of times on one day it shows the range, like $60-$100.",
+  },
+  {
+    id: "2026-12-24-shop-short-link",
+    date: "2026-12-24",
+    kind: "feature",
+    title: "Your booking link now starts with your name",
+    body:
+      "Your link is now yourshop.getchairback.com, with your own handle first. It opens the same page, and every old " +
+      "link and printed QR code keeps working. Share link on your dashboard copies the new one. If you connected your " +
+      "own domain, that one is still used.",
+  },
+  {
     id: "2026-12-15-mentoring",
     date: "2026-12-15",
     kind: "feature",

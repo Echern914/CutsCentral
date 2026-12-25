@@ -100,6 +100,7 @@ import {
 } from "./savedCardDevice";
 import { groupsToAutoExpand } from "./autoExpand";
 import { dayHasTimes, dayMenuGroups } from "./dayMenu";
+import { dayPriceLabel } from "./dayPrice";
 import { revealElement } from "./reveal";
 import { ClientNoteBlock } from "../ClientNoteBlock";
 import { ShopLocationBooked, ShopLocationLine } from "./ShopLocation";
@@ -1261,6 +1262,9 @@ export function BookingClient({
   function dayServiceRow(svc: DayService) {
     const stripe = serviceColorHex(svc.color);
     const chips = svc.slots;
+    // What this day's times cost - a day of $100 specials reads $100, not the
+    // $60 menu price (./dayPrice).
+    const rowPrice = dayPriceLabel(svc);
     // One column count for the whole row, so its Morning and Evening line up.
     const twoLine = chips.some(
       (s) => s.targeted || s.price !== undefined || s.durationMin !== undefined,
@@ -1280,8 +1284,10 @@ export function BookingClient({
         <div className="px-4 py-3">
           <span className="flex items-baseline justify-between gap-3">
             <span className="text-sm font-medium">{svc.name}</span>
-            {svc.price !== null && (
-              <span className="shrink-0 text-sm text-muted">{formatPrice(svc.price)}</span>
+            {rowPrice && (
+              <span data-qa="day-row-price" className="shrink-0 text-sm text-muted">
+                {rowPrice}
+              </span>
             )}
           </span>
           <span className="mt-0.5 flex items-baseline justify-between gap-3">
